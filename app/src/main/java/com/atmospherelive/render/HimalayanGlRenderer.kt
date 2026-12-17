@@ -9,7 +9,9 @@ import com.atmospherelive.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class HimalayanGlRenderer(private val context: Context) {
@@ -18,8 +20,17 @@ class HimalayanGlRenderer(private val context: Context) {
     private var solidProgram = 0
     private var discProgram = 0
     private var cloudProgram = 0
+    private var blitProgram = 0
+    private var dropletProgram = 0
     private var cloudBaseTexId = 0
     private var cloudWispyTexId = 0
+    private var fboId = 0
+    private var fboTexId = 0
+    private var fboWidth = 0
+    private var fboHeight = 0
+    private var fboReady = false
+    private var fboFailed = false
+    private var surfaceValid = false
     private var aspectRatio = 0.5625f
     private var viewportWidth = 0
     private var viewportHeight = 0
@@ -88,6 +99,19 @@ class HimalayanGlRenderer(private val context: Context) {
     private val cloudX = floatArrayOf(-0.8f, -0.2f, 0.45f, -0.55f, 0.15f, 0.75f)
     private val cloudY = floatArrayOf(0.62f, 0.72f, 0.58f, 0.46f, 0.68f, 0.50f)
 
+    private val maxGlassDroplets = 64
+    private val dropletActive = BooleanArray(maxGlassDroplets) { true }
+    private val dropletX = FloatArray(maxGlassDroplets) { Random.nextFloat() * 1.9f - 0.95f }
+    private val dropletY = FloatArray(maxGlassDroplets) { Random.nextFloat() * 1.9f - 0.95f }
+    private val dropletRadius = FloatArray(maxGlassDroplets) { i ->
+        if (i < 42) 0.008f + Random.nextFloat() * 0.008f else 0.017f + Random.nextFloat() * 0.013f
+    }
+    private val dropletSpeed = FloatArray(maxGlassDroplets) { i ->
+        if (i < 42) 0f else 0.0018f + Random.nextFloat() * 0.0035f
+    }
+    private val dropletVertices = FloatArray(maxGlassDroplets * 6 * 5)
+    private val dropletBuffer = createFloatBuffer(dropletVertices)
+
     fun onSurfaceCreated() {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -96,6 +120,15 @@ class HimalayanGlRenderer(private val context: Context) {
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
         cloudProgram = createProgram(CLOUD_VERTEX_SHADER, CLOUD_FRAGMENT_SHADER)
+        blitProgram = createProgram(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
+        dropletProgram = createProgram(DROPLET_VERTEX_SHADER, DROPLET_FRAGMENT_SHADER)
+
+        // Context was created/recreated: reset FBO handles without deleting stale IDs
+        fboId = 0
+        fboTexId = 0
+        fboReady = false
+        fboFailed = false
+        surfaceValid = false
 
         releaseCloudTextures()
         cloudBaseTexId = loadRepeatingTexture(R.drawable.cloud_base)
@@ -129,19 +162,138 @@ class HimalayanGlRenderer(private val context: Context) {
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) {
+            surfaceValid = false
+            viewportWidth = 0
+            viewportHeight = 0
+            releaseFbo()
+            return
+        }
         GLES20.glViewport(0, 0, width, height)
         viewportWidth = width
         viewportHeight = height
-        if (height > 0) {
-            aspectRatio = width.toFloat() / height.toFloat()
-        }
+        aspectRatio = width.toFloat() / height.toFloat()
+        releaseFbo()
+        fboFailed = false
+        surfaceValid = true
         Log.d("HimalayanGlRenderer", "onSurfaceChanged: ${width}x${height}, aspect=$aspectRatio")
+    }
+
+    private fun releaseFbo() {
+        if (fboId != 0) {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(fboId), 0)
+            fboId = 0
+        }
+        if (fboTexId != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(fboTexId), 0)
+            fboTexId = 0
+        }
+        fboReady = false
+    }
+
+    private fun ensureFbo(): Boolean {
+        if (!surfaceValid || fboFailed || viewportWidth <= 0 || viewportHeight <= 0) return false
+        if (fboReady && fboId != 0 && fboTexId != 0) return true
+
+        fboWidth = (viewportWidth * 0.75f).toInt().coerceAtLeast(1)
+        fboHeight = (viewportHeight * 0.75f).toInt().coerceAtLeast(1)
+
+        val texIds = IntArray(1)
+        GLES20.glGenTextures(1, texIds, 0)
+        fboTexId = texIds[0]
+        if (fboTexId == 0) {
+            fboFailed = true
+            return false
+        }
+
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTexId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        for (attempt in 0 until 8) {
+            val preErr = GLES20.glGetError()
+            if (preErr == GLES20.GL_NO_ERROR) break
+            Log.w("HimalayanGlRenderer", "Drained pre-existing glError before FBO alloc: $preErr")
+        }
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
+            fboWidth, fboHeight, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null
+        )
+        val texErr = GLES20.glGetError()
+        if (texErr != GLES20.GL_NO_ERROR) {
+            Log.e("HimalayanGlRenderer", "FBO glTexImage2D failed: glError=$texErr; falling back to direct render")
+            releaseFbo()
+            fboFailed = true
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            return false
+        }
+
+        val fboIds = IntArray(1)
+        GLES20.glGenFramebuffers(1, fboIds, 0)
+        fboId = fboIds[0]
+        if (fboId == 0) {
+            releaseFbo()
+            fboFailed = true
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            return false
+        }
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
+        GLES20.glFramebufferTexture2D(
+            GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D, fboTexId, 0
+        )
+        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e("HimalayanGlRenderer", "FBO incomplete: status=$status; falling back to direct render")
+            releaseFbo()
+            fboFailed = true
+            return false
+        }
+        fboReady = true
+        return true
     }
 
     fun drawFrame(
         state: DayNightState,
         weather: WeatherRenderState = WeatherRenderState(),
         elapsedSec: Float
+    ) {
+        if (!surfaceValid) return
+        val dt = if (lastElapsedSec < 0f) {
+            1f / 60f
+        } else {
+            (elapsedSec - lastElapsedSec).coerceIn(0f, 0.05f)
+        }
+        lastElapsedSec = elapsedSec
+
+        val useGlassDroplets = weather.rainIntensity > 0.02f && ensureFbo()
+        if (useGlassDroplets) {
+            // Pass 1: Render landscape + secondary rain into FBO
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
+            GLES20.glViewport(0, 0, fboWidth, fboHeight)
+            drawScene(state, weather, elapsedSec, dt)
+
+            // Pass 2: Composite FBO texture onto screen
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+            drawFboBlit()
+
+            // Pass 3: Foreground glass droplets with localized refraction
+            drawGlassDroplets(weather.rainIntensity, dt)
+        } else {
+            drawScene(state, weather, elapsedSec, dt)
+        }
+    }
+
+    private fun drawScene(
+        state: DayNightState,
+        weather: WeatherRenderState,
+        elapsedSec: Float,
+        dt: Float
     ) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
@@ -174,13 +326,6 @@ class HimalayanGlRenderer(private val context: Context) {
             drawFogOverlay(state, weather.fogDensity)
         }
 
-        val dt = if (lastElapsedSec < 0f) {
-            1f / 60f
-        } else {
-            (elapsedSec - lastElapsedSec).coerceIn(0f, 0.05f)
-        }
-        lastElapsedSec = elapsedSec
-
         if (weather.rainIntensity > 0.02f) {
             drawRain(weather.rainIntensity, weather.windVelocity, dt)
         }
@@ -188,6 +333,135 @@ class HimalayanGlRenderer(private val context: Context) {
         if (weather.snowIntensity > 0.02f) {
             drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec)
         }
+    }
+
+    private fun drawFboBlit() {
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(blitProgram)
+        val posHandle = GLES20.glGetAttribLocation(blitProgram, "aPosition")
+        val texHandle = GLES20.glGetUniformLocation(blitProgram, "uBgTex")
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTexId)
+        GLES20.glUniform1i(texHandle, 0)
+
+        discBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+    }
+
+    private fun drawGlassDroplets(rainIntensity: Float, dt: Float) {
+        val maxStationary = 42
+        val maxMoving = maxGlassDroplets - maxStationary
+        val activeStationary = (maxStationary * rainIntensity).toInt().coerceIn(0, maxStationary)
+        val activeMoving = (maxMoving * rainIntensity).toInt().coerceIn(1, maxMoving)
+        if (activeStationary == 0 && activeMoving == 0) return
+
+        val frameScale = dt * 60f
+        // Update moving droplets (indices 42 until 42 + activeMoving)
+        for (i in maxStationary until maxStationary + activeMoving) {
+            if (!dropletActive[i]) {
+                dropletActive[i] = true
+                dropletX[i] = Random.nextFloat() * 1.9f - 0.95f
+                dropletY[i] = 1.05f
+                dropletRadius[i] = 0.017f + Random.nextFloat() * 0.013f
+                dropletSpeed[i] = 0.0018f + Random.nextFloat() * 0.0035f
+            }
+            dropletY[i] -= dropletSpeed[i] * frameScale
+            if (dropletY[i] < -1.05f) {
+                dropletY[i] = 1.05f
+                dropletX[i] = Random.nextFloat() * 1.9f - 0.95f
+                dropletRadius[i] = 0.017f + Random.nextFloat() * 0.013f
+                // Recycle up to 1 merged stationary slot when a moving drop completes its fall
+                for (s in 0 until activeStationary) {
+                    if (!dropletActive[s]) {
+                        dropletActive[s] = true
+                        dropletX[s] = Random.nextFloat() * 1.9f - 0.95f
+                        dropletY[s] = Random.nextFloat() * 1.9f - 0.95f
+                        dropletRadius[s] = 0.008f + Random.nextFloat() * 0.008f
+                        break
+                    }
+                }
+            }
+        }
+
+        // Zero-allocation droplet merging (merged stationary droplets stay inactive until recycled)
+        for (i in maxStationary until maxStationary + activeMoving) {
+            if (!dropletActive[i]) continue
+            for (j in 0 until activeStationary) {
+                if (!dropletActive[j]) continue
+                val dx = dropletX[i] - dropletX[j]
+                val dy = dropletY[i] - dropletY[j]
+                val rSum = dropletRadius[i] + dropletRadius[j]
+                if (dx * dx + dy * dy < rSum * rSum) {
+                    dropletRadius[i] = min(0.038f, sqrt(dropletRadius[i] * dropletRadius[i] + dropletRadius[j] * dropletRadius[j]))
+                    dropletActive[j] = false
+                }
+            }
+        }
+
+        var drawnCount = 0
+        for (i in 0 until activeStationary) {
+            if (!dropletActive[i]) continue
+            drawnCount = writeDropletQuad(i, drawnCount)
+        }
+        for (i in maxStationary until maxStationary + activeMoving) {
+            if (!dropletActive[i]) continue
+            drawnCount = writeDropletQuad(i, drawnCount)
+        }
+        if (drawnCount == 0) return
+
+        dropletBuffer.clear()
+        dropletBuffer.put(dropletVertices, 0, drawnCount * 30)
+        dropletBuffer.position(0)
+
+        GLES20.glUseProgram(dropletProgram)
+        val posHandle = GLES20.glGetAttribLocation(dropletProgram, "aPosition")
+        val localHandle = GLES20.glGetAttribLocation(dropletProgram, "aLocalUv")
+        val radiusHandle = GLES20.glGetAttribLocation(dropletProgram, "aRadius")
+        val texHandle = GLES20.glGetUniformLocation(dropletProgram, "uBgTex")
+        val aspectHandle = GLES20.glGetUniformLocation(dropletProgram, "uAspect")
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTexId)
+        GLES20.glUniform1i(texHandle, 0)
+        GLES20.glUniform1f(aspectHandle, aspectRatio)
+
+        dropletBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 20, dropletBuffer)
+
+        dropletBuffer.position(2)
+        GLES20.glEnableVertexAttribArray(localHandle)
+        GLES20.glVertexAttribPointer(localHandle, 2, GLES20.GL_FLOAT, false, 20, dropletBuffer)
+
+        dropletBuffer.position(4)
+        GLES20.glEnableVertexAttribArray(radiusHandle)
+        GLES20.glVertexAttribPointer(radiusHandle, 1, GLES20.GL_FLOAT, false, 20, dropletBuffer)
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, drawnCount * 6)
+        GLES20.glDisableVertexAttribArray(posHandle)
+        GLES20.glDisableVertexAttribArray(localHandle)
+        GLES20.glDisableVertexAttribArray(radiusHandle)
+    }
+
+    private fun writeDropletQuad(i: Int, drawnCount: Int): Int {
+        val rY = dropletRadius[i]
+        val rX = rY / aspectRatio.coerceAtLeast(0.25f)
+        val cx = dropletX[i]
+        val cy = dropletY[i]
+        val vIdx = drawnCount * 30
+        dropletVertices[vIdx] = cx - rX; dropletVertices[vIdx + 1] = cy + rY; dropletVertices[vIdx + 2] = -1f; dropletVertices[vIdx + 3] = 1f; dropletVertices[vIdx + 4] = rY
+        dropletVertices[vIdx + 5] = cx - rX; dropletVertices[vIdx + 6] = cy - rY; dropletVertices[vIdx + 7] = -1f; dropletVertices[vIdx + 8] = -1f; dropletVertices[vIdx + 9] = rY
+        dropletVertices[vIdx + 10] = cx + rX; dropletVertices[vIdx + 11] = cy + rY; dropletVertices[vIdx + 12] = 1f; dropletVertices[vIdx + 13] = 1f; dropletVertices[vIdx + 14] = rY
+        dropletVertices[vIdx + 15] = cx + rX; dropletVertices[vIdx + 16] = cy + rY; dropletVertices[vIdx + 17] = 1f; dropletVertices[vIdx + 18] = 1f; dropletVertices[vIdx + 19] = rY
+        dropletVertices[vIdx + 20] = cx - rX; dropletVertices[vIdx + 21] = cy - rY; dropletVertices[vIdx + 22] = -1f; dropletVertices[vIdx + 23] = -1f; dropletVertices[vIdx + 24] = rY
+        dropletVertices[vIdx + 25] = cx + rX; dropletVertices[vIdx + 26] = cy - rY; dropletVertices[vIdx + 27] = 1f; dropletVertices[vIdx + 28] = -1f; dropletVertices[vIdx + 29] = rY
+        return drawnCount + 1
     }
 
     private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float) {
@@ -626,6 +900,66 @@ class HimalayanGlRenderer(private val context: Context) {
                 float shade = clamp(0.80 + 0.20 * (baseN - (1.0 - detailN) * 0.25), 0.80, 1.0);
                 float alpha = clamp(cloud * skyMask * 0.56, 0.0, 0.62);
                 gl_FragColor = vec4(uCloudColor * shade, alpha);
+            }
+        """
+
+        private const val BLIT_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            varying vec2 vUv;
+            void main() {
+                vUv = aPosition * 0.5 + 0.5;
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+            }
+        """
+
+        private const val BLIT_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform sampler2D uBgTex;
+            void main() {
+                gl_FragColor = texture2D(uBgTex, vUv);
+            }
+        """
+
+        private const val DROPLET_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            attribute vec2 aLocalUv;
+            attribute float aRadius;
+            varying vec2 vLocalUv;
+            varying vec2 vScreenUv;
+            varying float vRadius;
+            void main() {
+                vLocalUv = aLocalUv;
+                vScreenUv = aPosition * 0.5 + 0.5;
+                vRadius = aRadius;
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+            }
+        """
+
+        private const val DROPLET_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vLocalUv;
+            varying vec2 vScreenUv;
+            varying float vRadius;
+            uniform sampler2D uBgTex;
+            uniform float uAspect;
+            void main() {
+                float r2 = dot(vLocalUv, vLocalUv);
+                if (r2 > 1.0) discard;
+
+                float r = sqrt(r2);
+                float edge = 1.0 - smoothstep(0.88, 1.0, r);
+                vec3 n = vec3(vLocalUv.x, vLocalUv.y, sqrt(max(0.0, 1.0 - r2)));
+
+                vec2 uvOffset = vec2(n.x / uAspect, n.y) * (0.5 * vRadius * 0.65);
+                vec3 refracted = texture2D(uBgTex, clamp(vScreenUv - uvOffset, 0.001, 0.999)).rgb;
+
+                float rimShade = mix(0.75, 1.0, smoothstep(-0.8, 0.6, n.y));
+                vec3 lightDir = normalize(vec3(-0.4, 0.7, 0.6));
+                float spec = pow(max(dot(n, lightDir), 0.0), 24.0) * 0.45;
+
+                vec3 finalCol = clamp(refracted * rimShade + vec3(spec), 0.0, 1.0);
+                gl_FragColor = vec4(finalCol, edge);
             }
         """
     }
