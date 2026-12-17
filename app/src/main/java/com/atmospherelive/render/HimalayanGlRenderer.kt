@@ -15,7 +15,11 @@ class HimalayanGlRenderer {
     private var discProgram = 0
     private var cloudProgram = 0
     private var aspectRatio = 0.5625f
+    private var viewportWidth = 0
+    private var viewportHeight = 0
     private var frameCounter = 0
+
+    private val diagRectBuffer = createFloatBuffer(FloatArray(8))
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -83,9 +87,12 @@ class HimalayanGlRenderer {
 
     fun onSurfaceChanged(width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
+        viewportWidth = width
+        viewportHeight = height
         if (height > 0) {
             aspectRatio = width.toFloat() / height.toFloat()
         }
+        Log.d("HimalayanGlRenderer", "onSurfaceChanged: ${width}x${height}, aspect=$aspectRatio")
     }
 
     fun drawFrame(
@@ -112,8 +119,12 @@ class HimalayanGlRenderer {
             drawCelestialDisc(state.moonX, state.moonY, 0.10f, RgbColor(0.88f, 0.92f, 1.0f))
         }
 
-        if (weather.cloudCoverage > 0.05f) {
+        if (weather.cloudCoverage > 0.05f || DIAGNOSTIC_RENDER_TEST) {
             drawClouds(state, weather, elapsedSec)
+        }
+
+        if (DIAGNOSTIC_RENDER_TEST) {
+            drawDiagnosticRect(-0.5f, 0.65f, 0.35f, 0.14f, 1f, 0f, 1f) // Magenta via solidProgram
         }
 
         drawMountainLayer(farMountainBuffer, 18, state.farMountain)
@@ -135,10 +146,19 @@ class HimalayanGlRenderer {
 
     private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float) {
         frameCounter++
+        if (DIAGNOSTIC_RENDER_TEST) {
+            drawDiagnosticRect(0.5f, 0.65f, 0.30f, 0.12f, 0f, 1f, 0f) // Green via solidProgram inside drawClouds()
+            drawCloudProgramDiagnosticRect(0.0f, 0.35f, 0.35f, 0.12f) // Cyan via cloudProgram itself
+        }
+        val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
+        val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
+        val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
+        val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
         if (frameCounter % 120 == 1) {
             Log.d(
                 "HimalayanGlRenderer",
-                "drawClouds: program=$cloudProgram, cov=${weather.cloudCoverage}, wind=${weather.windVelocity}"
+                "drawClouds: viewport=${viewportWidth}x${viewportHeight}, program=$cloudProgram, " +
+                    "locs=($posHandle,$timeHandle,$coverageHandle,$colorHandle), cov=${weather.cloudCoverage}"
             )
         }
         val isNight = state.starAlpha > 0.4f
@@ -147,10 +167,6 @@ class HimalayanGlRenderer {
         val b = if (isNight) 0.38f else 1.0f
 
         GLES20.glUseProgram(cloudProgram)
-        val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
-        val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
-        val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
-        val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
 
         discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
@@ -383,7 +399,59 @@ class HimalayanGlRenderer {
         return shader
     }
 
+    private fun drawCloudProgramDiagnosticRect(cx: Float, cy: Float, halfW: Float, halfH: Float) {
+        diagRectBuffer.clear()
+        diagRectBuffer.put(
+            floatArrayOf(
+                cx - halfW, cy + halfH,
+                cx - halfW, cy - halfH,
+                cx + halfW, cy + halfH,
+                cx + halfW, cy - halfH
+            )
+        )
+        diagRectBuffer.position(0)
+        GLES20.glUseProgram(cloudProgram)
+        val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
+        val diagHandle = GLES20.glGetUniformLocation(cloudProgram, "uDiagnosticMode")
+        if (posHandle < 0 || diagHandle < 0) {
+            Log.e("HimalayanGlRenderer", "Invalid cloudProgram diag handles: pos=$posHandle, diag=$diagHandle")
+            return
+        }
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, diagRectBuffer)
+        GLES20.glUniform1i(diagHandle, 1)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+        GLES20.glUniform1i(diagHandle, 0)
+        val err = GLES20.glGetError()
+        if (err != GLES20.GL_NO_ERROR) {
+            Log.e("HimalayanGlRenderer", "glError after cloudProgram diag rect: $err")
+        }
+    }
+
+    private fun drawDiagnosticRect(cx: Float, cy: Float, halfW: Float, halfH: Float, r: Float, g: Float, b: Float) {
+        diagRectBuffer.clear()
+        diagRectBuffer.put(
+            floatArrayOf(
+                cx - halfW, cy + halfH,
+                cx - halfW, cy - halfH,
+                cx + halfW, cy + halfH,
+                cx + halfW, cy - halfH
+            )
+        )
+        diagRectBuffer.position(0)
+        GLES20.glUseProgram(solidProgram)
+        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
+        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, diagRectBuffer)
+        GLES20.glUniform4f(colorHandle, r, g, b, 1f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
     companion object {
+        const val DIAGNOSTIC_RENDER_TEST = true
         private const val SKY_VERTEX_SHADER = """
             attribute vec2 aPosition;
             attribute float aFactor;
@@ -463,6 +531,7 @@ class HimalayanGlRenderer {
             uniform float uTime;
             uniform float uCoverage;
             uniform vec3 uCloudColor;
+            uniform int uDiagnosticMode;
 
             float hash(vec2 p) {
                 return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -491,6 +560,10 @@ class HimalayanGlRenderer {
             }
 
             void main() {
+                if (uDiagnosticMode == 1) {
+                    gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0);
+                    return;
+                }
                 float skyMask = smoothstep(0.35, 0.72, vUv.y);
                 vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
                 float n = fbm(uv);
