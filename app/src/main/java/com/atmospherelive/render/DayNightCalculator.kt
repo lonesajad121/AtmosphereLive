@@ -242,14 +242,6 @@ object DayNightCalculator {
                 RgbColor(0.06f, 0.09f, 0.17f),
                 RgbColor(0.03f, 0.05f, 0.10f)
             )
-        return Palette(
-            RgbColor(0.03f, 0.05f, 0.13f),
-            RgbColor(0.06f, 0.09f, 0.20f),
-            RgbColor(0.09f, 0.13f, 0.27f),
-            RgbColor(0.10f, 0.13f, 0.23f),
-            RgbColor(0.06f, 0.09f, 0.17f),
-            RgbColor(0.03f, 0.05f, 0.10f)
-        )
     }
 
     private data class Palette(

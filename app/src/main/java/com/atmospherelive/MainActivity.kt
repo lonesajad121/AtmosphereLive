@@ -140,7 +140,6 @@ class MainActivity : AppCompatActivity() {
             cacheTag
         )
 
-        val loc = settingsManager.getCachedLocation()
         val mode = if (loc.isManual) "Manual" else "GPS/Default"
         binding.locationStatusText.text = if (loc.placeName.isNotBlank()) {
             val regionPart = if (loc.region.isNotBlank()) ", ${loc.region}" else ""
