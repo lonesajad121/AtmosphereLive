@@ -21,6 +21,7 @@ import com.atmospherelive.databinding.ActivityMainBinding
 import com.atmospherelive.location.GeocodingRepository
 import com.atmospherelive.location.LocationManagerHelper
 import com.atmospherelive.location.PlaceResult
+import com.atmospherelive.render.AtmospherePreviewRenderer
 import com.atmospherelive.render.DayNightCalculator
 import com.atmospherelive.render.RenderConfig
 import com.atmospherelive.service.AtmosphereWallpaperService
@@ -44,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsManager: SettingsManager
     private lateinit var locationHelper: LocationManagerHelper
     private lateinit var weatherRepository: WeatherRepository
+    private lateinit var previewRenderer: AtmospherePreviewRenderer
     private val uiJob = Job()
     private val uiScope = CoroutineScope(Dispatchers.Main + uiJob)
 
@@ -61,6 +63,13 @@ class MainActivity : AppCompatActivity() {
         settingsManager = SettingsManager(this)
         locationHelper = LocationManagerHelper(this, settingsManager)
         weatherRepository = WeatherRepository(settingsManager)
+        previewRenderer = AtmospherePreviewRenderer(this)
+
+        binding.livePreviewSurface.setEGLContextClientVersion(2)
+        binding.livePreviewSurface.setRenderer(previewRenderer)
+        binding.previewCard.setOnClickListener {
+            startActivity(Intent(this, FullscreenPreviewActivity::class.java))
+        }
 
         binding.setWallpaperButton.setOnClickListener { openLiveWallpaperPicker() }
         binding.environmentControlButton.setOnClickListener {
@@ -76,6 +85,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshDashboard()
+        binding.livePreviewSurface.onResume()
+    }
+
+    override fun onPause() {
+        binding.livePreviewSurface.onPause()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -142,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val weather = weatherOverride ?: weatherRepository.getCachedWeather()
+        previewRenderer.updateState(envOverride, loc, weather)
         val cacheTag = if (weather.isFromCache) " (cached)" else ""
         binding.weatherStatusText.text = String.format(
             Locale.US,

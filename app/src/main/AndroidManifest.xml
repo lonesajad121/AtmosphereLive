@@ -33,6 +33,10 @@
             android:name=".EnvironmentControlActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".FullscreenPreviewActivity"
+            android:exported="false" />
+
         <service
             android:name=".service.AtmosphereWallpaperService"
             android:enabled="true"

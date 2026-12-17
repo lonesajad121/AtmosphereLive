@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#090D1C">
+
+    <android.opengl.GLSurfaceView
+        android:id="@+id/fullscreenPreviewSurface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/closePreviewButton"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="20dp"
+        android:text="Back"
+        android:textColor="#F8FAFC"
+        app:backgroundTint="#400B1026"
+        app:cornerRadius="14dp"
+        app:strokeColor="#55FFFFFF" />
+
+</FrameLayout>
