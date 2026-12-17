@@ -29,6 +29,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".EnvironmentControlActivity"
+            android:exported="false" />
+
         <service
             android:name=".service.AtmosphereWallpaperService"
             android:enabled="true"

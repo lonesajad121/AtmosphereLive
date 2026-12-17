@@ -24,6 +24,8 @@ import com.atmospherelive.location.PlaceResult
 import com.atmospherelive.render.DayNightCalculator
 import com.atmospherelive.render.RenderConfig
 import com.atmospherelive.service.AtmosphereWallpaperService
+import com.atmospherelive.settings.EnvironmentMode
+import com.atmospherelive.settings.EnvironmentStateResolver
 import com.atmospherelive.settings.SettingsManager
 import com.atmospherelive.weather.WeatherRepository
 import com.atmospherelive.worker.BackgroundSyncManager
@@ -61,6 +63,9 @@ class MainActivity : AppCompatActivity() {
         weatherRepository = WeatherRepository(settingsManager)
 
         binding.setWallpaperButton.setOnClickListener { openLiveWallpaperPicker() }
+        binding.environmentControlButton.setOnClickListener {
+            startActivity(Intent(this, EnvironmentControlActivity::class.java))
+        }
         binding.settingsButton.setOnClickListener { showSettingsDialog() }
         binding.syncWeatherButton.setOnClickListener { requestLocationAndSync() }
         binding.manualLocationButton.setOnClickListener { showManualLocationDialog() }
@@ -107,8 +112,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshDashboard(weatherOverride: com.atmospherelive.weather.WeatherData? = null) {
         val loc = settingsManager.getCachedLocation()
-        val phase = DayNightCalculator.calculate(loc.latitude, loc.longitude, System.currentTimeMillis()).phase
-        binding.phaseBadge.text = "Current Phase: ${phase.name.replace('_', ' ')}"
+        val envOverride = settingsManager.getEnvironmentOverride()
+        val dayNight = EnvironmentStateResolver.resolveDayNight(
+            envOverride,
+            loc.latitude,
+            loc.longitude,
+            System.currentTimeMillis()
+        )
+        val modeTag = if (envOverride.mode == EnvironmentMode.AUTOMATIC) "" else " (${envOverride.mode.name})"
+        binding.phaseBadge.text = "Current Phase: ${dayNight.phase.name.replace('_', ' ')}$modeTag"
 
         val wallpaperManager = WallpaperManager.getInstance(this)
         val info = wallpaperManager.wallpaperInfo

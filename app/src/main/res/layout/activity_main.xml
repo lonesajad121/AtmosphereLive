@@ -225,5 +225,17 @@
             app:backgroundTint="#E2E8F8"
             app:cornerRadius="16dp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/environmentControlButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="12dp"
+            android:text="Environment Control"
+            android:textColor="#E2E8F8"
+            android:textSize="15sp"
+            app:cornerRadius="16dp"
+            app:strokeColor="#44FFFFFF" />
+
     </LinearLayout>
 </ScrollView>

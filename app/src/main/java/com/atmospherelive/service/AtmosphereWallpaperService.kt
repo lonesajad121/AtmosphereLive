@@ -15,6 +15,8 @@ import com.atmospherelive.render.HimalayanGlRenderer
 import com.atmospherelive.render.RenderConfig
 import com.atmospherelive.render.WeatherRenderMapper
 import com.atmospherelive.render.WeatherRenderState
+import com.atmospherelive.settings.EnvironmentOverride
+import com.atmospherelive.settings.EnvironmentStateResolver
 import com.atmospherelive.settings.SettingsManager
 import java.util.Calendar
 import java.util.concurrent.ExecutorService
@@ -79,13 +81,14 @@ class AtmosphereWallpaperService : WallpaperService() {
             weatherExecutor.execute {
                 val cached = settingsManager.getCachedWeather()
                 val cachedLoc = settingsManager.getCachedLocation()
-                val snapshot = WeatherRenderMapper.fromWeatherData(cached)
+                val envOverride = settingsManager.getEnvironmentOverride()
+                val snapshot = EnvironmentStateResolver.resolveWeather(envOverride, cached)
                 android.util.Log.d(
                     "AtmosphereWallpaper",
-                    "Raw WeatherData: cond=${cached.condition}, clouds=${cached.cloudCoverPercent}%, wind=${cached.windSpeedKmh}, precip=${cached.precipitationMm} | " +
-                        "RenderState: effect=${snapshot.effectType}, cloudCov=${snapshot.cloudCoverage}, windVel=${snapshot.windVelocity}, rain=${snapshot.rainIntensity}, snow=${snapshot.snowIntensity}, sunDim=${snapshot.sunDimFactor}"
+                    "EnvMode=${envOverride.mode}, Raw WeatherData: cond=${cached.condition}, clouds=${cached.cloudCoverPercent}% | " +
+                        "RenderState: effect=${snapshot.effectType}, cloudCov=${snapshot.cloudCoverage}"
                 )
-                renderThread?.updateWeatherState(snapshot, cachedLoc)
+                renderThread?.updateWeatherState(snapshot, cachedLoc, envOverride)
             }
         }
 
@@ -132,10 +135,17 @@ class AtmosphereWallpaperService : WallpaperService() {
         private var latestWeatherState = WeatherRenderState()
         @Volatile
         private var latestLocation = LocationData()
+        @Volatile
+        private var latestEnvironmentOverride = EnvironmentOverride()
 
-        fun updateWeatherState(state: WeatherRenderState, location: LocationData) {
+        fun updateWeatherState(
+            state: WeatherRenderState,
+            location: LocationData,
+            envOverride: EnvironmentOverride
+        ) {
             latestWeatherState = state
             latestLocation = location
+            latestEnvironmentOverride = envOverride
         }
 
         fun setVisible(isVisible: Boolean) {
@@ -207,7 +217,12 @@ class AtmosphereWallpaperService : WallpaperService() {
 
                 val nowMs = System.currentTimeMillis()
                 val loc = latestLocation
-                val state = DayNightCalculator.calculate(loc.latitude, loc.longitude, nowMs)
+                val state = EnvironmentStateResolver.resolveDayNight(
+                    latestEnvironmentOverride,
+                    loc.latitude,
+                    loc.longitude,
+                    nowMs
+                )
                 val elapsedSec = (nowMs - startTimeMs) / 1000f
 
                 renderer.drawFrame(state, latestWeatherState, elapsedSec)

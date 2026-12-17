@@ -96,4 +96,23 @@ class SettingsManager(context: Context) {
             isFromCache = true
         )
     }
+
+    fun saveEnvironmentOverride(override: EnvironmentOverride) {
+        prefs.edit()
+            .putString("env_mode", override.mode.name)
+            .putString("env_time_of_day", override.timeOfDay.name)
+            .putString("env_weather_type", override.weatherType.name)
+            .apply()
+    }
+
+    fun getEnvironmentOverride(): EnvironmentOverride {
+        val modeName = prefs.getString("env_mode", EnvironmentMode.AUTOMATIC.name) ?: EnvironmentMode.AUTOMATIC.name
+        val timeName = prefs.getString("env_time_of_day", ManualTimeOfDay.DAY.name) ?: ManualTimeOfDay.DAY.name
+        val weatherName = prefs.getString("env_weather_type", ManualWeatherType.CLEAR.name) ?: ManualWeatherType.CLEAR.name
+        return EnvironmentOverride(
+            mode = runCatching { EnvironmentMode.valueOf(modeName) }.getOrDefault(EnvironmentMode.AUTOMATIC),
+            timeOfDay = runCatching { ManualTimeOfDay.valueOf(timeName) }.getOrDefault(ManualTimeOfDay.DAY),
+            weatherType = runCatching { ManualWeatherType.valueOf(weatherName) }.getOrDefault(ManualWeatherType.CLEAR)
+        )
+    }
 }

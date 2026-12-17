@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_atmosphere"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Environment Control"
+            android:textColor="#F5F7FF"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/currentModeSummary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="16dp"
+            android:text="Mode: AUTOMATIC"
+            android:textColor="#B0BED9"
+            android:textSize="14sp" />
+
+        <!-- Time of Day Glass Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/glass_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="TIME OF DAY"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/timeOfDayGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp">
+
+                <RadioButton android:id="@+id/timeDawn" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="DAWN" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/timeMorning" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="MORNING" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/timeDay" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="DAY" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/timeEvening" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="EVENING" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/timeTwilight" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="TWILIGHT" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/timeNight" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="NIGHT" android:textColor="#F1F5F9" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- Weather Glass Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/glass_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="WEATHER"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/weatherTypeGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp">
+
+                <RadioButton android:id="@+id/weatherClear" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="CLEAR" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/weatherCloudy" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="CLOUDY" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/weatherRain" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="RAIN" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/weatherSnow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="SNOW" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/weatherFog" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="FOG" android:textColor="#F1F5F9" />
+                <RadioButton android:id="@+id/weatherThunderstorm" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="THUNDERSTORM" android:textColor="#F1F5F9" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- Action Buttons -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/applyManualButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="20dp"
+            android:text="Apply Manual Environment"
+            android:textColor="#0B1026"
+            android:textStyle="bold"
+            app:backgroundTint="#E2E8F8"
+            app:cornerRadius="16dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/automaticModeButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="Automatic Mode"
+                android:textColor="#E2E8F8"
+                app:cornerRadius="14dp"
+                app:strokeColor="#44FFFFFF" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/resetAutomaticButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Reset to Automatic"
+                android:textColor="#E2E8F8"
+                app:cornerRadius="14dp"
+                app:strokeColor="#44FFFFFF" />
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>
