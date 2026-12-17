@@ -1,19 +1,25 @@
 package com.atmospherelive.render
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.util.Log
+import com.atmospherelive.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.sin
 import kotlin.random.Random
 
-class HimalayanGlRenderer {
+class HimalayanGlRenderer(private val context: Context) {
 
     private var skyProgram = 0
     private var solidProgram = 0
     private var discProgram = 0
     private var cloudProgram = 0
+    private var cloudBaseTexId = 0
+    private var cloudWispyTexId = 0
     private var aspectRatio = 0.5625f
     private var viewportWidth = 0
     private var viewportHeight = 0
@@ -80,6 +86,36 @@ class HimalayanGlRenderer {
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
         cloudProgram = createProgram(CLOUD_VERTEX_SHADER, CLOUD_FRAGMENT_SHADER)
+
+        releaseCloudTextures()
+        cloudBaseTexId = loadRepeatingTexture(R.drawable.cloud_base)
+        cloudWispyTexId = loadRepeatingTexture(R.drawable.cloud_wispy)
+    }
+
+    private fun releaseCloudTextures() {
+        val ids = intArrayOf(cloudBaseTexId, cloudWispyTexId).filter { it != 0 }.toIntArray()
+        if (ids.isNotEmpty()) {
+            GLES20.glDeleteTextures(ids.size, ids, 0)
+        }
+        cloudBaseTexId = 0
+        cloudWispyTexId = 0
+    }
+
+    private fun loadRepeatingTexture(resId: Int): Int {
+        val bitmap = BitmapFactory.decodeResource(context.resources, resId) ?: return 0
+        val texIds = IntArray(1)
+        GLES20.glGenTextures(1, texIds, 0)
+        val texId = texIds[0]
+        if (texId != 0) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        }
+        bitmap.recycle()
+        return texId
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
@@ -143,9 +179,12 @@ class HimalayanGlRenderer {
         val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
         val aspectHandle = GLES20.glGetUniformLocation(cloudProgram, "uAspect")
         val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
+        val useTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uUseTextures")
+        val baseTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudBaseTex")
+        val wispyTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudWispyTex")
 
         val effectiveCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
-        val effectiveTime = elapsedSec * weather.windVelocity * 0.25f
+        val effectiveTime = elapsedSec * weather.windVelocity * 0.12f
 
         val isNight = state.starAlpha > 0.4f
         val r = if (isNight) 0.22f else 0.96f
@@ -153,6 +192,18 @@ class HimalayanGlRenderer {
         val b = if (isNight) 0.38f else 1.0f
 
         GLES20.glUseProgram(cloudProgram)
+        val hasTextures = cloudBaseTexId != 0 && cloudWispyTexId != 0
+        GLES20.glUniform1i(useTexHandle, if (hasTextures) 1 else 0)
+        if (hasTextures) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudBaseTexId)
+            GLES20.glUniform1i(baseTexHandle, 0)
+
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudWispyTexId)
+            GLES20.glUniform1i(wispyTexHandle, 1)
+        }
+
         discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
@@ -449,6 +500,9 @@ class HimalayanGlRenderer {
             uniform float uCoverage;
             uniform float uAspect;
             uniform vec3 uCloudColor;
+            uniform int uUseTextures;
+            uniform sampler2D uCloudBaseTex;
+            uniform sampler2D uCloudWispyTex;
 
             float hash(vec2 p) {
                 return fract(sin(dot(p, vec2(12.9898, 78.233))) * 437.5453);
@@ -479,19 +533,27 @@ class HimalayanGlRenderer {
 
             void main() {
                 float skyMask = smoothstep(0.32, 0.72, vUv.y);
+                if (uUseTextures == 1) {
+                    vec2 uv1 = vec2(vUv.x * uAspect * 1.4 + uTime, vUv.y * 1.8);
+                    vec2 uv2 = vec2(vUv.x * uAspect * 2.3 + uTime * 1.45, vUv.y * 2.6 + 0.35);
+                    float baseTex = texture2D(uCloudBaseTex, uv1).r;
+                    float wispyTex = texture2D(uCloudWispyTex, uv2).r;
+                    float combined = baseTex * 0.68 + wispyTex * 0.32;
+                    float threshold = mix(0.68, 0.28, uCoverage);
+                    float cloud = smoothstep(threshold, threshold + 0.22, combined);
+                    float shade = clamp(0.82 + 0.18 * (baseTex - wispyTex * 0.25), 0.80, 1.0);
+                    float alpha = clamp(cloud * skyMask * 0.62, 0.0, 0.62);
+                    gl_FragColor = vec4(uCloudColor * shade, alpha);
+                    return;
+                }
                 vec2 uv = vec2(vUv.x * uAspect * 3.8 + uTime, vUv.y * 5.2);
                 float baseN = clamp((fbm(uv) - 0.30) / 0.40, 0.0, 1.0);
                 float detailN = clamp((fbm(uv * 2.4 + vec2(1.7, 3.1)) - 0.30) / 0.40, 0.0, 1.0);
-
                 float threshold = mix(0.66, 0.24, uCoverage);
                 float eroded = baseN - (1.0 - detailN) * 0.22;
                 float cloud = smoothstep(threshold, threshold + 0.18, eroded);
-
-                float highUv = fbm(vec2(vUv.x * uAspect * 2.2 + uTime * 0.6, vUv.y * 7.0 + 4.3));
-                float highLayer = smoothstep(0.58, 0.78, highUv) * 0.16 * uCoverage;
-
                 float shade = clamp(0.80 + 0.20 * (baseN - (1.0 - detailN) * 0.25), 0.80, 1.0);
-                float alpha = clamp((cloud * 0.56 + highLayer) * skyMask, 0.0, 0.62);
+                float alpha = clamp(cloud * skyMask * 0.56, 0.0, 0.62);
                 gl_FragColor = vec4(uCloudColor * shade, alpha);
             }
         """

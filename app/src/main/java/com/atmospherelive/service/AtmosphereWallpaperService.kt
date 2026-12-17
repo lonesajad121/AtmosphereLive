@@ -123,7 +123,7 @@ class AtmosphereWallpaperService : WallpaperService() {
         private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
         private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
 
-        private val renderer = HimalayanGlRenderer()
+        private val renderer = HimalayanGlRenderer(context)
         private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         private val startTimeMs = System.currentTimeMillis()
         @Volatile
