@@ -154,6 +154,7 @@ class HimalayanGlRenderer {
         val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
         val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
         val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
+        val diagHandle = GLES20.glGetUniformLocation(cloudProgram, "uDiagnosticMode")
         val effectiveCoverage = if (FORCED_CLOUD_COVERAGE_TEST >= 0f) {
             FORCED_CLOUD_COVERAGE_TEST
         } else {
@@ -179,9 +180,16 @@ class HimalayanGlRenderer {
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
 
+        val diagMode = when {
+            CLOUD_NOISE_DEBUG -> 3
+            CLOUD_ALPHA_DEBUG -> 4
+            CONSTANT_CLOUD_TEST -> 2
+            else -> 0
+        }
         GLES20.glUniform1f(timeHandle, effectiveTime)
         GLES20.glUniform1f(coverageHandle, effectiveCoverage)
         GLES20.glUniform3f(colorHandle, r, g, b)
+        GLES20.glUniform1i(diagHandle, diagMode)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
@@ -459,6 +467,9 @@ class HimalayanGlRenderer {
 
     companion object {
         const val DIAGNOSTIC_RENDER_TEST = false
+        const val CONSTANT_CLOUD_TEST = false
+        const val CLOUD_NOISE_DEBUG = true
+        const val CLOUD_ALPHA_DEBUG = false
         const val FORCED_CLOUD_COVERAGE_TEST = 0.35f
         private const val SKY_VERTEX_SHADER = """
             attribute vec2 aPosition;
@@ -572,9 +583,26 @@ class HimalayanGlRenderer {
                     gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0);
                     return;
                 }
-                // Temporary constant-color cloud test using exact same geometry, UVs, uniforms & blending
                 float skyMask = smoothstep(0.32, 0.70, vUv.y);
-                gl_FragColor = vec4(uCloudColor, 0.55 * skyMask);
+                if (uDiagnosticMode == 2) {
+                    gl_FragColor = vec4(uCloudColor, 0.55 * skyMask);
+                    return;
+                }
+                vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
+                float rawN = fbm(uv) / 0.9375;
+                float n = clamp((rawN - 0.30) / 0.40, 0.0, 1.0);
+                if (uDiagnosticMode == 3) {
+                    gl_FragColor = vec4(vec3(n), 1.0);
+                    return;
+                }
+                float threshold = mix(0.68, 0.18, uCoverage);
+                float cloud = smoothstep(threshold, threshold + 0.22, n);
+                float alpha = clamp(cloud * skyMask * 0.88, 0.0, 0.92);
+                if (uDiagnosticMode == 4) {
+                    gl_FragColor = vec4(vec3(alpha), 1.0);
+                    return;
+                }
+                gl_FragColor = vec4(uCloudColor, alpha);
             }
         """
     }
