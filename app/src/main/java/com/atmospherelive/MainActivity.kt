@@ -106,9 +106,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshDashboard(weatherOverride: com.atmospherelive.weather.WeatherData? = null) {
-        val cal = Calendar.getInstance()
-        val hourFloat = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
-        val phase = DayNightCalculator.classifyPhase(hourFloat)
+        val loc = settingsManager.getCachedLocation()
+        val phase = DayNightCalculator.calculate(loc.latitude, loc.longitude, System.currentTimeMillis()).phase
         binding.phaseBadge.text = "Current Phase: ${phase.name.replace('_', ' ')}"
 
         val wallpaperManager = WallpaperManager.getInstance(this)

@@ -1,6 +1,10 @@
 package com.atmospherelive.render
 
+import com.atmospherelive.location.CoordinateValidator
+import java.util.Calendar
 import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -50,11 +54,130 @@ object DayNightCalculator {
         }
     }
 
+    fun classifyPhaseByAltitude(sunAltDeg: Double, isAfternoon: Boolean): DayPhase = when {
+        sunAltDeg < -6.0 -> DayPhase.NIGHT
+        sunAltDeg < -0.833 -> if (isAfternoon) DayPhase.TWILIGHT else DayPhase.DAWN
+        sunAltDeg < 4.0 -> if (isAfternoon) DayPhase.SUNSET else DayPhase.SUNRISE
+        sunAltDeg < 12.0 -> if (isAfternoon) DayPhase.GOLDEN_HOUR else DayPhase.MORNING
+        else -> if (isAfternoon) DayPhase.AFTERNOON else DayPhase.MORNING
+    }
+
+    fun calculate(latitude: Double, longitude: Double, timeMillis: Long = System.currentTimeMillis()): DayNightState {
+        if (!CoordinateValidator.isValidCoordinates(latitude, longitude)) {
+            val cal = Calendar.getInstance().apply { timeInMillis = timeMillis }
+            val hourFloat = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
+            return calculate(hourFloat)
+        }
+
+        val degToRad = PI / 180.0
+        val radToDeg = 180.0 / PI
+
+        val jd = (timeMillis / 86400000.0) + 2440587.5
+        val d = jd - 2451545.0
+
+        val g = (357.529 + 0.98560028 * d) % 360.0
+        val q = (280.459 + 0.98564736 * d) % 360.0
+        val l = q + 1.915 * sin(g * degToRad) + 0.020 * sin(2.0 * g * degToRad)
+
+        val e = 23.439 - 0.00000036 * d
+        val ra = atan2(cos(e * degToRad) * sin(l * degToRad), cos(l * degToRad)) * radToDeg
+        val decl = asin(sin(e * degToRad) * sin(l * degToRad))
+
+        val gmst = (18.697374558 + 24.06570982441908 * d) % 24.0
+        val lst = (gmst * 15.0 + longitude) % 360.0
+        var haDeg = ((lst - ra) % 360.0 + 360.0) % 360.0
+        if (haDeg > 180.0) haDeg -= 360.0
+        val haRad = haDeg * degToRad
+
+        val latRad = latitude * degToRad
+        val sinAlt = sin(latRad) * sin(decl) + cos(latRad) * cos(decl) * cos(haRad)
+        val sunAltDeg = asin(sinAlt.coerceIn(-1.0, 1.0)) * radToDeg
+
+        val isAfternoon = haDeg >= 0.0
+        val phase = classifyPhaseByAltitude(sunAltDeg, isAfternoon)
+        val palette = paletteFor(phase)
+
+        val sunVisible = sunAltDeg >= -0.833
+        val dayProgress = ((haDeg + 90.0) / 180.0).coerceIn(0.0, 1.0).toFloat()
+        val sunX = (dayProgress * 1.5f - 0.75f).coerceIn(-0.85f, 0.85f)
+        val sunY = (-0.05f + (sunAltDeg.toFloat() / 65f) * 0.72f).coerceIn(-0.15f, 0.75f)
+
+        // Lunar altitude/moonrise is not yet implemented; keep existing fallback separate from solar phase.
+        val moonVisible = !sunVisible
+        val moonX = -sunX * 0.7f
+        val moonY = 0.45f
+
+        val starAlpha = when {
+            sunAltDeg <= -6.0 -> 1.0f
+            sunAltDeg >= 0.0 -> 0.0f
+            else -> ((-sunAltDeg) / 6.0).toFloat().coerceIn(0f, 1f)
+        }
+
+        return DayNightState(
+            phase = phase,
+            skyTop = palette.skyTop,
+            skyMid = palette.skyMid,
+            skyBottom = palette.skyBottom,
+            farMountain = palette.farMtn,
+            midMountain = palette.midMtn,
+            nearMountain = palette.nearMtn,
+            sunVisible = sunVisible,
+            sunX = sunX,
+            sunY = sunY,
+            moonVisible = moonVisible,
+            moonX = moonX,
+            moonY = moonY,
+            starAlpha = starAlpha
+        )
+    }
+
     fun calculate(hourFloat: Float): DayNightState {
         val h = ((hourFloat % 24f) + 24f) % 24f
         val phase = classifyPhase(h)
+        val palette = paletteFor(phase)
 
-        val (skyTop, skyMid, skyBottom, farMtn, midMtn, nearMtn) = when (phase) {
+        val sunVisible = h in 5.75f..19.25f
+        val dayProgress = ((h - 5.75f) / (19.25f - 5.75f)).coerceIn(0f, 1f)
+        val sunAngle = dayProgress * PI.toFloat()
+        val sunX = -0.75f * cos(sunAngle)
+        val sunY = -0.05f + 0.72f * sin(sunAngle)
+
+        // Lunar altitude/moonrise is not yet implemented; keep existing fallback separate from solar phase.
+        val moonVisible = !sunVisible
+        val nightProgress = if (h >= 19.25f) {
+            (h - 19.25f) / 10.5f
+        } else {
+            (h + 4.75f) / 10.5f
+        }.coerceIn(0f, 1f)
+        val moonAngle = nightProgress * PI.toFloat()
+        val moonX = -0.65f * cos(moonAngle)
+        val moonY = 0.05f + 0.60f * sin(moonAngle)
+
+        val starAlpha = when (phase) {
+            DayPhase.NIGHT -> 1.0f
+            DayPhase.TWILIGHT, DayPhase.DAWN -> 0.55f
+            else -> 0.0f
+        }
+
+        return DayNightState(
+            phase = phase,
+            skyTop = palette.skyTop,
+            skyMid = palette.skyMid,
+            skyBottom = palette.skyBottom,
+            farMountain = palette.farMtn,
+            midMountain = palette.midMtn,
+            nearMountain = palette.nearMtn,
+            sunVisible = sunVisible,
+            sunX = sunX,
+            sunY = sunY,
+            moonVisible = moonVisible,
+            moonX = moonX,
+            moonY = moonY,
+            starAlpha = starAlpha
+        )
+    }
+
+    private fun paletteFor(phase: DayPhase): Palette = when (phase) {
             DayPhase.DAWN -> Palette(
                 RgbColor(0.08f, 0.12f, 0.30f),
                 RgbColor(0.32f, 0.24f, 0.44f),
@@ -119,45 +242,13 @@ object DayNightCalculator {
                 RgbColor(0.06f, 0.09f, 0.17f),
                 RgbColor(0.03f, 0.05f, 0.10f)
             )
-        }
-
-        val sunVisible = h in 5.75f..19.25f
-        val dayProgress = ((h - 5.75f) / (19.25f - 5.75f)).coerceIn(0f, 1f)
-        val sunAngle = dayProgress * PI.toFloat()
-        val sunX = -0.75f * cos(sunAngle)
-        val sunY = -0.05f + 0.72f * sin(sunAngle)
-
-        val moonVisible = !sunVisible
-        val nightProgress = if (h >= 19.25f) {
-            (h - 19.25f) / 10.5f
-        } else {
-            (h + 4.75f) / 10.5f
-        }.coerceIn(0f, 1f)
-        val moonAngle = nightProgress * PI.toFloat()
-        val moonX = -0.65f * cos(moonAngle)
-        val moonY = 0.05f + 0.60f * sin(moonAngle)
-
-        val starAlpha = when (phase) {
-            DayPhase.NIGHT -> 1.0f
-            DayPhase.TWILIGHT, DayPhase.DAWN -> 0.55f
-            else -> 0.0f
-        }
-
-        return DayNightState(
-            phase = phase,
-            skyTop = skyTop,
-            skyMid = skyMid,
-            skyBottom = skyBottom,
-            farMountain = farMtn,
-            midMountain = midMtn,
-            nearMountain = nearMtn,
-            sunVisible = sunVisible,
-            sunX = sunX,
-            sunY = sunY,
-            moonVisible = moonVisible,
-            moonX = moonX,
-            moonY = moonY,
-            starAlpha = starAlpha
+        return Palette(
+            RgbColor(0.03f, 0.05f, 0.13f),
+            RgbColor(0.06f, 0.09f, 0.20f),
+            RgbColor(0.09f, 0.13f, 0.27f),
+            RgbColor(0.10f, 0.13f, 0.23f),
+            RgbColor(0.06f, 0.09f, 0.17f),
+            RgbColor(0.03f, 0.05f, 0.10f)
         )
     }
 

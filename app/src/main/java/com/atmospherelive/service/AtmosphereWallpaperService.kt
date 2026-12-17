@@ -9,6 +9,7 @@ import android.opengl.EGLSurface
 import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
+import com.atmospherelive.location.LocationData
 import com.atmospherelive.render.DayNightCalculator
 import com.atmospherelive.render.HimalayanGlRenderer
 import com.atmospherelive.render.RenderConfig
@@ -77,13 +78,14 @@ class AtmosphereWallpaperService : WallpaperService() {
             if (weatherExecutor.isShutdown) return
             weatherExecutor.execute {
                 val cached = settingsManager.getCachedWeather()
+                val cachedLoc = settingsManager.getCachedLocation()
                 val snapshot = WeatherRenderMapper.fromWeatherData(cached)
                 android.util.Log.d(
                     "AtmosphereWallpaper",
                     "Raw WeatherData: cond=${cached.condition}, clouds=${cached.cloudCoverPercent}%, wind=${cached.windSpeedKmh}, precip=${cached.precipitationMm} | " +
                         "RenderState: effect=${snapshot.effectType}, cloudCov=${snapshot.cloudCoverage}, windVel=${snapshot.windVelocity}, rain=${snapshot.rainIntensity}, snow=${snapshot.snowIntensity}, sunDim=${snapshot.sunDimFactor}"
                 )
-                renderThread?.updateWeatherState(snapshot)
+                renderThread?.updateWeatherState(snapshot, cachedLoc)
             }
         }
 
@@ -128,9 +130,12 @@ class AtmosphereWallpaperService : WallpaperService() {
         private val startTimeMs = System.currentTimeMillis()
         @Volatile
         private var latestWeatherState = WeatherRenderState()
+        @Volatile
+        private var latestLocation = LocationData()
 
-        fun updateWeatherState(state: WeatherRenderState) {
+        fun updateWeatherState(state: WeatherRenderState, location: LocationData) {
             latestWeatherState = state
+            latestLocation = location
         }
 
         fun setVisible(isVisible: Boolean) {
@@ -201,9 +206,8 @@ class AtmosphereWallpaperService : WallpaperService() {
                 }
 
                 val nowMs = System.currentTimeMillis()
-                val cal = Calendar.getInstance()
-                val hourFloat = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
-                val state = DayNightCalculator.calculate(hourFloat)
+                val loc = latestLocation
+                val state = DayNightCalculator.calculate(loc.latitude, loc.longitude, nowMs)
                 val elapsedSec = (nowMs - startTimeMs) / 1000f
 
                 renderer.drawFrame(state, latestWeatherState, elapsedSec)
