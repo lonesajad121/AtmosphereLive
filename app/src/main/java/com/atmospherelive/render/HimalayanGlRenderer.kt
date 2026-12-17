@@ -572,14 +572,9 @@ class HimalayanGlRenderer {
                     gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0);
                     return;
                 }
+                // Temporary constant-color cloud test using exact same geometry, UVs, uniforms & blending
                 float skyMask = smoothstep(0.32, 0.70, vUv.y);
-                vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
-                float rawN = fbm(uv) / 0.9375;
-                float n = clamp((rawN - 0.30) / 0.40, 0.0, 1.0);
-                float threshold = mix(0.68, 0.18, uCoverage);
-                float cloud = smoothstep(threshold, threshold + 0.22, n);
-                float alpha = clamp(cloud * skyMask * 0.88, 0.0, 0.92);
-                gl_FragColor = vec4(uCloudColor, alpha);
+                gl_FragColor = vec4(uCloudColor, 0.55 * skyMask);
             }
         """
     }
