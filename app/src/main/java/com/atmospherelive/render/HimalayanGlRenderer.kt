@@ -181,9 +181,10 @@ class HimalayanGlRenderer {
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
 
         val diagMode = when {
-            CLOUD_NOISE_DEBUG -> 3
-            CLOUD_ALPHA_DEBUG -> 4
+            CLOUD_DIAG_MODE in 1..5 -> CLOUD_DIAG_MODE
             CONSTANT_CLOUD_TEST -> 2
+            CLOUD_NOISE_DEBUG -> 5
+            CLOUD_ALPHA_DEBUG -> 6
             else -> 0
         }
         GLES20.glUniform1f(timeHandle, effectiveTime)
@@ -468,8 +469,10 @@ class HimalayanGlRenderer {
     companion object {
         const val DIAGNOSTIC_RENDER_TEST = false
         const val CONSTANT_CLOUD_TEST = false
-        const val CLOUD_NOISE_DEBUG = true
+        const val CLOUD_NOISE_DEBUG = false
         const val CLOUD_ALPHA_DEBUG = false
+        // 0=Normal, 1=Mode A (Solid Red), 2=Mode B (50% White), 3=Mode C (UV RG), 4=Mode D (Raw FBM), 5=Mode E (Norm FBM)
+        const val CLOUD_DIAG_MODE = 0
         const val FORCED_CLOUD_COVERAGE_TEST = 0.35f
         private const val SKY_VERTEX_SHADER = """
             attribute vec2 aPosition;
@@ -553,7 +556,7 @@ class HimalayanGlRenderer {
             uniform int uDiagnosticMode;
 
             float hash(vec2 p) {
-                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+                return fract(sin(dot(p, vec2(12.9898, 78.233))) * 437.5453);
             }
 
             float noise(vec2 p) {
@@ -580,25 +583,33 @@ class HimalayanGlRenderer {
 
             void main() {
                 if (uDiagnosticMode == 1) {
-                    gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0);
+                    gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); // Mode A: Solid Red
                     return;
                 }
                 float skyMask = smoothstep(0.32, 0.70, vUv.y);
                 if (uDiagnosticMode == 2) {
-                    gl_FragColor = vec4(uCloudColor, 0.55 * skyMask);
+                    gl_FragColor = vec4(1.0, 1.0, 1.0, 0.5); // Mode B: 50% White
+                    return;
+                }
+                if (uDiagnosticMode == 3) {
+                    gl_FragColor = vec4(vUv.x, vUv.y, 0.0, 1.0); // Mode C: UV RG
                     return;
                 }
                 vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
                 float rawN = fbm(uv) / 0.9375;
+                if (uDiagnosticMode == 4) {
+                    gl_FragColor = vec4(vec3(rawN), 1.0); // Mode D: Raw FBM
+                    return;
+                }
                 float n = clamp((rawN - 0.30) / 0.40, 0.0, 1.0);
-                if (uDiagnosticMode == 3) {
-                    gl_FragColor = vec4(vec3(n), 1.0);
+                if (uDiagnosticMode == 5) {
+                    gl_FragColor = vec4(vec3(n), 1.0); // Mode E: Normalized FBM
                     return;
                 }
                 float threshold = mix(0.68, 0.18, uCoverage);
                 float cloud = smoothstep(threshold, threshold + 0.22, n);
                 float alpha = clamp(cloud * skyMask * 0.88, 0.0, 0.92);
-                if (uDiagnosticMode == 4) {
+                if (uDiagnosticMode == 6) {
                     gl_FragColor = vec4(vec3(alpha), 1.0);
                     return;
                 }
