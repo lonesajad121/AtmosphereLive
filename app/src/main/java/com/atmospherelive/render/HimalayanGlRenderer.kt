@@ -119,7 +119,7 @@ class HimalayanGlRenderer {
             drawCelestialDisc(state.moonX, state.moonY, 0.10f, RgbColor(0.88f, 0.92f, 1.0f))
         }
 
-        if (weather.cloudCoverage > 0.05f || DIAGNOSTIC_RENDER_TEST) {
+        if (weather.cloudCoverage > 0.05f || DIAGNOSTIC_RENDER_TEST || FORCED_CLOUD_COVERAGE_TEST >= 0f) {
             drawClouds(state, weather, elapsedSec)
         }
 
@@ -154,11 +154,18 @@ class HimalayanGlRenderer {
         val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
         val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
         val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
+        val effectiveCoverage = if (FORCED_CLOUD_COVERAGE_TEST >= 0f) {
+            FORCED_CLOUD_COVERAGE_TEST
+        } else {
+            weather.cloudCoverage.coerceIn(0f, 1f)
+        }
+        val effectiveTime = elapsedSec * weather.windVelocity * 0.25f
         if (frameCounter % 120 == 1) {
             Log.d(
                 "HimalayanGlRenderer",
                 "drawClouds: viewport=${viewportWidth}x${viewportHeight}, program=$cloudProgram, " +
-                    "locs=($posHandle,$timeHandle,$coverageHandle,$colorHandle), cov=${weather.cloudCoverage}"
+                    "locs=($posHandle,$timeHandle,$coverageHandle,$colorHandle), " +
+                    "uCoverage=$effectiveCoverage, uTime=$effectiveTime, uWind=${weather.windVelocity}"
             )
         }
         val isNight = state.starAlpha > 0.4f
@@ -172,8 +179,8 @@ class HimalayanGlRenderer {
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
 
-        GLES20.glUniform1f(timeHandle, elapsedSec * weather.windVelocity * 0.25f)
-        GLES20.glUniform1f(coverageHandle, weather.cloudCoverage.coerceIn(0f, 1f))
+        GLES20.glUniform1f(timeHandle, effectiveTime)
+        GLES20.glUniform1f(coverageHandle, effectiveCoverage)
         GLES20.glUniform3f(colorHandle, r, g, b)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -451,7 +458,8 @@ class HimalayanGlRenderer {
     }
 
     companion object {
-        const val DIAGNOSTIC_RENDER_TEST = true
+        const val DIAGNOSTIC_RENDER_TEST = false
+        const val FORCED_CLOUD_COVERAGE_TEST = 0.35f
         private const val SKY_VERTEX_SHADER = """
             attribute vec2 aPosition;
             attribute float aFactor;
@@ -564,14 +572,13 @@ class HimalayanGlRenderer {
                     gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0);
                     return;
                 }
-                float skyMask = smoothstep(0.35, 0.72, vUv.y);
+                float skyMask = smoothstep(0.32, 0.70, vUv.y);
                 vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
-                float n = fbm(uv);
-                float threshold = mix(0.56, 0.24, uCoverage);
-                float cloud = smoothstep(threshold, threshold + 0.18, n);
-                // Temporary diagnostic band: subtle visible veil in upper sky when uCoverage > 0.05
-                float diagBand = smoothstep(0.65, 0.85, vUv.y) * 0.25 * step(0.05, uCoverage);
-                float alpha = clamp(cloud * skyMask * 0.88 + diagBand, 0.0, 0.92);
+                float rawN = fbm(uv) / 0.9375;
+                float n = clamp((rawN - 0.30) / 0.40, 0.0, 1.0);
+                float threshold = mix(0.68, 0.18, uCoverage);
+                float cloud = smoothstep(threshold, threshold + 0.22, n);
+                float alpha = clamp(cloud * skyMask * 0.88, 0.0, 0.92);
                 gl_FragColor = vec4(uCloudColor, alpha);
             }
         """
