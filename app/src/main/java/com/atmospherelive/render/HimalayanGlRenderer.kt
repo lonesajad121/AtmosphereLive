@@ -23,6 +23,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var aspectRatio = 0.5625f
     private var viewportWidth = 0
     private var viewportHeight = 0
+    private var lastElapsedSec = -1f
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -63,8 +64,15 @@ class HimalayanGlRenderer(private val context: Context) {
     private val maxRainDrops = 120
     private val rainX = FloatArray(maxRainDrops) { Random.nextFloat() * 2f - 1f }
     private val rainY = FloatArray(maxRainDrops) { Random.nextFloat() * 2f - 1f }
-    private val rainSpeed = FloatArray(maxRainDrops) { 0.045f + Random.nextFloat() * 0.035f }
-    private val rainVertices = FloatArray(maxRainDrops * 4)
+    private val rainSpeed = FloatArray(maxRainDrops) { i ->
+        if (i < maxRainDrops / 2) 0.028f + Random.nextFloat() * 0.018f
+        else 0.048f + Random.nextFloat() * 0.025f
+    }
+    private val rainLength = FloatArray(maxRainDrops) { i ->
+        if (i < maxRainDrops / 2) 0.030f + Random.nextFloat() * 0.015f
+        else 0.048f + Random.nextFloat() * 0.020f
+    }
+    private val rainVertices = FloatArray(maxRainDrops * 12)
     private val rainBuffer = createFloatBuffer(rainVertices)
 
     private val maxSnowFlakes = 90
@@ -164,8 +172,15 @@ class HimalayanGlRenderer(private val context: Context) {
             drawFogOverlay(state, weather.fogDensity)
         }
 
+        val dt = if (lastElapsedSec < 0f) {
+            1f / 60f
+        } else {
+            (elapsedSec - lastElapsedSec).coerceIn(0f, 0.05f)
+        }
+        lastElapsedSec = elapsedSec
+
         if (weather.rainIntensity > 0.02f) {
-            drawRain(weather.rainIntensity, weather.windVelocity)
+            drawRain(weather.rainIntensity, weather.windVelocity, dt)
         }
 
         if (weather.snowIntensity > 0.02f) {
@@ -188,9 +203,9 @@ class HimalayanGlRenderer(private val context: Context) {
         val effectiveTime = elapsedSec * weather.windVelocity * 0.12f
 
         val isNight = state.starAlpha > 0.4f
-        val r = if (isNight) 0.22f else 0.96f
-        val g = if (isNight) 0.26f else 0.97f
-        val b = if (isNight) 0.38f else 1.0f
+        val r = if (isNight) 0.30f else 0.96f
+        val g = if (isNight) 0.35f else 0.97f
+        val b = if (isNight) 0.48f else 1.0f
 
         GLES20.glUseProgram(cloudProgram)
         val hasTextures = cloudBaseTexId != 0 && cloudWispyTexId != 0
@@ -236,24 +251,56 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(posHandle)
     }
 
-    private fun drawRain(intensity: Float, windVelocity: Float) {
-        val activeCount = (maxRainDrops * intensity).toInt().coerceIn(10, maxRainDrops)
-        val windDx = windVelocity * 0.04f
-        for (i in 0 until activeCount) {
-            rainY[i] -= rainSpeed[i]
-            rainX[i] += windDx * 0.35f
+    private fun drawRain(intensity: Float, windVelocity: Float, dt: Float) {
+        val activeTotal = (maxRainDrops * intensity).toInt().coerceIn(12, maxRainDrops)
+        val farCount = activeTotal / 2
+        val nearCount = activeTotal - farCount
+
+        drawRainLayer(0, farCount, halfWidth = 0.0022f, alpha = 0.28f, windVelocity = windVelocity * 0.7f, dt = dt)
+        drawRainLayer(maxRainDrops / 2, nearCount, halfWidth = 0.0042f, alpha = 0.48f, windVelocity = windVelocity * 1.15f, dt = dt)
+    }
+
+    private fun drawRainLayer(
+        startIdx: Int,
+        count: Int,
+        halfWidth: Float,
+        alpha: Float,
+        windVelocity: Float,
+        dt: Float
+    ) {
+        if (count <= 0) return
+        val windDx = windVelocity * 0.032f
+        val frameScale = dt * 60f
+        for (k in 0 until count) {
+            val i = startIdx + k
+            rainY[i] -= rainSpeed[i] * frameScale
+            rainX[i] += windDx * 0.35f * frameScale
             if (rainY[i] < -1.05f) {
                 rainY[i] = 1.05f
                 rainX[i] = Random.nextFloat() * 2f - 1f
             }
-            val idx = i * 4
-            rainVertices[idx] = rainX[i]
-            rainVertices[idx + 1] = rainY[i]
-            rainVertices[idx + 2] = rainX[i] + windDx
-            rainVertices[idx + 3] = rainY[i] - 0.09f
+            val x0 = rainX[i]
+            val y0 = rainY[i]
+            val x1 = x0 + windDx
+            val y1 = y0 - rainLength[i]
+            val vIdx = k * 12
+            // Triangle 1
+            rainVertices[vIdx] = x0 - halfWidth
+            rainVertices[vIdx + 1] = y0
+            rainVertices[vIdx + 2] = x1 - halfWidth
+            rainVertices[vIdx + 3] = y1
+            rainVertices[vIdx + 4] = x0 + halfWidth
+            rainVertices[vIdx + 5] = y0
+            // Triangle 2
+            rainVertices[vIdx + 6] = x0 + halfWidth
+            rainVertices[vIdx + 7] = y0
+            rainVertices[vIdx + 8] = x1 - halfWidth
+            rainVertices[vIdx + 9] = y1
+            rainVertices[vIdx + 10] = x1 + halfWidth
+            rainVertices[vIdx + 11] = y1
         }
         rainBuffer.clear()
-        rainBuffer.put(rainVertices, 0, activeCount * 4)
+        rainBuffer.put(rainVertices, 0, count * 12)
         rainBuffer.position(0)
 
         GLES20.glUseProgram(solidProgram)
@@ -261,9 +308,8 @@ class HimalayanGlRenderer(private val context: Context) {
         val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, rainBuffer)
-        GLES20.glUniform4f(colorHandle, 0.78f, 0.88f, 1.0f, 0.55f)
-        GLES20.glLineWidth(2.0f)
-        GLES20.glDrawArrays(GLES20.GL_LINES, 0, activeCount * 2)
+        GLES20.glUniform4f(colorHandle, 0.78f, 0.88f, 1.0f, alpha)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count * 6)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
 
