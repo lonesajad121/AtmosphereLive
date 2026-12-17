@@ -542,17 +542,24 @@ class HimalayanGlRenderer(private val context: Context) {
             void main() {
                 float skyMask = smoothstep(0.32, 0.72, vUv.y);
                 if (uUseTextures == 1) {
-                    vec2 uv1 = vec2(vUv.x * uAspect * 1.1 + uTime, vUv.y * 3.2);
-                    vec2 uv2 = vec2(vUv.x * uAspect * 1.5 + uTime * 1.35, vUv.y * 5.2 + 0.35);
+                    vec2 uv1 = vec2(vUv.x * uAspect * 3.8 + uTime, vUv.y * 4.4);
+                    vec2 uv2 = vec2(vUv.x * uAspect * 5.2 + uTime * 1.4, vUv.y * 7.2 + 0.42);
                     float baseTex = texture2D(uCloudBaseTex, uv1).r;
                     float wispyTex = texture2D(uCloudWispyTex, uv2).r;
-                    float eroded = baseTex - (1.0 - wispyTex) * 0.16;
-                    float threshold = mix(0.62, 0.24, uCoverage);
-                    float cloud = smoothstep(threshold, threshold + 0.14, eroded);
-                    float shade = clamp(0.74 + 0.26 * (baseTex - (1.0 - wispyTex) * 0.18), 0.74, 1.0);
-                    float horizonMix = smoothstep(0.78, 0.30, vUv.y) * 0.45;
+
+                    float eroded = baseTex - (1.0 - wispyTex) * 0.14;
+                    float threshold = mix(0.64, 0.24, uCoverage);
+                    float cloud = smoothstep(threshold, threshold + 0.16, eroded);
+                    float baseAlpha = cloud * skyMask * 0.52;
+
+                    float cirrusMask = smoothstep(0.45, 0.82, vUv.y);
+                    float cirrus = smoothstep(0.54, 0.74, wispyTex);
+                    float cirrusAlpha = cirrus * cirrusMask * 0.24 * uCoverage;
+
+                    float shade = clamp(0.76 + 0.24 * (baseTex - (1.0 - wispyTex) * 0.16), 0.76, 1.0);
+                    float horizonMix = (1.0 - smoothstep(0.30, 0.78, vUv.y)) * 0.45;
                     vec3 litColor = mix(uCloudColor, uHorizonGlowColor, horizonMix) * shade;
-                    float alpha = clamp(cloud * skyMask * 0.60, 0.0, 0.60);
+                    float alpha = clamp(baseAlpha + cirrusAlpha * (1.0 - baseAlpha), 0.0, 0.62);
                     gl_FragColor = vec4(litColor, alpha);
                     return;
                 }
