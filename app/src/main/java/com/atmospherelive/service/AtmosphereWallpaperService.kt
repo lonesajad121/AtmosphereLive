@@ -12,7 +12,12 @@ import android.view.SurfaceHolder
 import com.atmospherelive.render.DayNightCalculator
 import com.atmospherelive.render.HimalayanGlRenderer
 import com.atmospherelive.render.RenderConfig
+import com.atmospherelive.render.WeatherRenderMapper
+import com.atmospherelive.render.WeatherRenderState
+import com.atmospherelive.settings.SettingsManager
 import java.util.Calendar
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class AtmosphereWallpaperService : WallpaperService() {
 
@@ -21,6 +26,13 @@ class AtmosphereWallpaperService : WallpaperService() {
     inner class AtmosphereEngine : Engine() {
 
         private var renderThread: GlRenderThread? = null
+        private val weatherExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+        private lateinit var settingsManager: SettingsManager
+
+        override fun onCreate(surfaceHolder: SurfaceHolder?) {
+            super.onCreate(surfaceHolder)
+            settingsManager = SettingsManager(applicationContext)
+        }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
@@ -28,6 +40,7 @@ class AtmosphereWallpaperService : WallpaperService() {
             renderThread = GlRenderThread(applicationContext, holder).also {
                 it.start()
             }
+            refreshWeatherSnapshotAsync()
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -37,6 +50,9 @@ class AtmosphereWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
+            if (visible) {
+                refreshWeatherSnapshotAsync()
+            }
             renderThread?.setVisible(visible)
         }
 
@@ -47,7 +63,16 @@ class AtmosphereWallpaperService : WallpaperService() {
 
         override fun onDestroy() {
             stopRenderThread()
+            weatherExecutor.shutdownNow()
             super.onDestroy()
+        }
+
+        private fun refreshWeatherSnapshotAsync() {
+            if (weatherExecutor.isShutdown) return
+            weatherExecutor.execute {
+                val snapshot = WeatherRenderMapper.fromWeatherData(settingsManager.getCachedWeather())
+                renderThread?.updateWeatherState(snapshot)
+            }
         }
 
         private fun stopRenderThread() {
@@ -75,6 +100,12 @@ class AtmosphereWallpaperService : WallpaperService() {
         private val renderer = HimalayanGlRenderer()
         private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         private val startTimeMs = System.currentTimeMillis()
+        @Volatile
+        private var latestWeatherState = WeatherRenderState()
+
+        fun updateWeatherState(state: WeatherRenderState) {
+            latestWeatherState = state
+        }
 
         fun setVisible(isVisible: Boolean) {
             synchronized(lock) {
@@ -143,12 +174,13 @@ class AtmosphereWallpaperService : WallpaperService() {
                     renderer.onSurfaceChanged(currentWidth, currentHeight)
                 }
 
+                val nowMs = System.currentTimeMillis()
                 val cal = Calendar.getInstance()
                 val hourFloat = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
                 val state = DayNightCalculator.calculate(hourFloat)
-                val elapsedSec = (System.currentTimeMillis() - startTimeMs) / 1000f
+                val elapsedSec = (nowMs - startTimeMs) / 1000f
 
-                renderer.drawFrame(state, elapsedSec)
+                renderer.drawFrame(state, latestWeatherState, elapsedSec)
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
 
                 val isBatterySaver = powerManager?.isPowerSaveMode == true

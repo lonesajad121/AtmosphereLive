@@ -12,13 +12,14 @@ class HimalayanGlRenderer {
     private var skyProgram = 0
     private var solidProgram = 0
     private var discProgram = 0
+    private var cloudProgram = 0
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
-            -1f, 1f, 1f,   // top-left (factor 1 = top)
-            -1f, -1f, 0f,  // bottom-left (factor 0 = bottom)
-            1f, 1f, 1f,    // top-right
-            1f, -1f, 0f    // bottom-right
+            -1f, 1f, 1f,
+            -1f, -1f, 0f,
+            1f, 1f, 1f,
+            1f, -1f, 0f
         )
     )
 
@@ -48,6 +49,25 @@ class HimalayanGlRenderer {
         )
     )
 
+    // Pre-allocated weather particle pools (zero per-frame allocations)
+    private val maxRainDrops = 120
+    private val rainX = FloatArray(maxRainDrops) { Random.nextFloat() * 2f - 1f }
+    private val rainY = FloatArray(maxRainDrops) { Random.nextFloat() * 2f - 1f }
+    private val rainSpeed = FloatArray(maxRainDrops) { 0.045f + Random.nextFloat() * 0.035f }
+    private val rainVertices = FloatArray(maxRainDrops * 4)
+    private val rainBuffer = createFloatBuffer(rainVertices)
+
+    private val maxSnowFlakes = 90
+    private val snowX = FloatArray(maxSnowFlakes) { Random.nextFloat() * 2f - 1f }
+    private val snowY = FloatArray(maxSnowFlakes) { Random.nextFloat() * 2f - 1f }
+    private val snowSpeed = FloatArray(maxSnowFlakes) { 0.006f + Random.nextFloat() * 0.008f }
+    private val snowPhase = FloatArray(maxSnowFlakes) { Random.nextFloat() * 6.28f }
+    private val snowVertices = FloatArray(maxSnowFlakes * 2)
+    private val snowBuffer = createFloatBuffer(snowVertices)
+
+    private val cloudX = floatArrayOf(-0.8f, -0.2f, 0.45f, -0.55f, 0.15f, 0.75f)
+    private val cloudY = floatArrayOf(0.62f, 0.72f, 0.58f, 0.46f, 0.68f, 0.50f)
+
     fun onSurfaceCreated() {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -55,33 +75,155 @@ class HimalayanGlRenderer {
         skyProgram = createProgram(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER)
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
+        cloudProgram = createProgram(CLOUD_VERTEX_SHADER, CLOUD_FRAGMENT_SHADER)
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
     }
 
-    fun drawFrame(state: DayNightState, elapsedSec: Float) {
+    fun drawFrame(
+        state: DayNightState,
+        weather: WeatherRenderState = WeatherRenderState(),
+        elapsedSec: Float
+    ) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
         drawSky(state.skyTop, state.skyBottom)
 
-        if (state.starAlpha > 0.02f) {
+        if (state.starAlpha > 0.02f && weather.cloudCoverage < 0.75f && weather.fogDensity < 0.4f) {
             val twinkle = 0.85f + 0.15f * sin(elapsedSec * 2.0f)
-            drawStars(state.starAlpha * twinkle)
+            drawStars(state.starAlpha * twinkle * (1f - weather.cloudCoverage * 0.8f))
         }
 
         if (state.sunVisible) {
-            drawCelestialDisc(state.sunX, state.sunY, 0.14f, RgbColor(1.0f, 0.92f, 0.68f))
+            val sunAlpha = (1f - weather.sunDimFactor).coerceIn(0.2f, 1f)
+            drawCelestialDisc(state.sunX, state.sunY, 0.24f, RgbColor(1.0f * sunAlpha, 0.86f * sunAlpha, 0.58f * sunAlpha))
+            drawCelestialDisc(state.sunX, state.sunY, 0.12f, RgbColor(1.0f * sunAlpha, 0.95f * sunAlpha, 0.78f * sunAlpha))
         }
 
-        if (state.moonVisible) {
+        if (state.moonVisible && weather.cloudCoverage < 0.85f) {
             drawCelestialDisc(state.moonX, state.moonY, 0.10f, RgbColor(0.88f, 0.92f, 1.0f))
+        }
+
+        if (weather.cloudCoverage > 0.05f) {
+            drawClouds(state, weather, elapsedSec)
         }
 
         drawMountainLayer(farMountainBuffer, 18, state.farMountain)
         drawMountainLayer(midMountainBuffer, 18, state.midMountain)
         drawMountainLayer(nearMountainBuffer, 14, state.nearMountain)
+
+        if (weather.fogDensity > 0.02f) {
+            drawFogOverlay(state, weather.fogDensity)
+        }
+
+        if (weather.rainIntensity > 0.02f) {
+            drawRain(weather.rainIntensity, weather.windVelocity)
+        }
+
+        if (weather.snowIntensity > 0.02f) {
+            drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec)
+        }
+    }
+
+    private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float) {
+        val isNight = state.starAlpha > 0.4f
+        val r = if (isNight) 0.22f else 0.96f
+        val g = if (isNight) 0.26f else 0.97f
+        val b = if (isNight) 0.38f else 1.0f
+
+        GLES20.glUseProgram(cloudProgram)
+        val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
+        val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
+        val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
+        val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
+
+        discBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+
+        GLES20.glUniform1f(timeHandle, elapsedSec * weather.windVelocity * 0.25f)
+        GLES20.glUniform1f(coverageHandle, weather.cloudCoverage.coerceIn(0f, 1f))
+        GLES20.glUniform3f(colorHandle, r, g, b)
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
+    private fun drawFogOverlay(state: DayNightState, density: Float) {
+        GLES20.glUseProgram(solidProgram)
+        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
+        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
+        val isNight = state.starAlpha > 0.4f
+        val r = if (isNight) 0.15f else 0.80f
+        val g = if (isNight) 0.18f else 0.84f
+        val b = if (isNight) 0.26f else 0.90f
+
+        discBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+        GLES20.glUniform4f(colorHandle, r, g, b, density.coerceIn(0f, 0.70f))
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
+    private fun drawRain(intensity: Float, windVelocity: Float) {
+        val activeCount = (maxRainDrops * intensity).toInt().coerceIn(10, maxRainDrops)
+        val windDx = windVelocity * 0.04f
+        for (i in 0 until activeCount) {
+            rainY[i] -= rainSpeed[i]
+            rainX[i] += windDx * 0.35f
+            if (rainY[i] < -1.05f) {
+                rainY[i] = 1.05f
+                rainX[i] = Random.nextFloat() * 2f - 1f
+            }
+            val idx = i * 4
+            rainVertices[idx] = rainX[i]
+            rainVertices[idx + 1] = rainY[i]
+            rainVertices[idx + 2] = rainX[i] + windDx
+            rainVertices[idx + 3] = rainY[i] - 0.09f
+        }
+        rainBuffer.clear()
+        rainBuffer.put(rainVertices, 0, activeCount * 4)
+        rainBuffer.position(0)
+
+        GLES20.glUseProgram(solidProgram)
+        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
+        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, rainBuffer)
+        GLES20.glUniform4f(colorHandle, 0.78f, 0.88f, 1.0f, 0.55f)
+        GLES20.glLineWidth(2.0f)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, activeCount * 2)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
+    private fun drawSnow(intensity: Float, windVelocity: Float, elapsedSec: Float) {
+        val activeCount = (maxSnowFlakes * intensity).toInt().coerceIn(10, maxSnowFlakes)
+        for (i in 0 until activeCount) {
+            snowY[i] -= snowSpeed[i]
+            snowX[i] += windVelocity * 0.008f + sin(elapsedSec * 1.8f + snowPhase[i]) * 0.002f
+            if (snowY[i] < -1.05f) {
+                snowY[i] = 1.05f
+                snowX[i] = Random.nextFloat() * 2f - 1f
+            }
+            val idx = i * 2
+            snowVertices[idx] = snowX[i]
+            snowVertices[idx + 1] = snowY[i]
+        }
+        snowBuffer.clear()
+        snowBuffer.put(snowVertices, 0, activeCount * 2)
+        snowBuffer.position(0)
+
+        GLES20.glUseProgram(solidProgram)
+        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
+        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, snowBuffer)
+        GLES20.glUniform4f(colorHandle, 1f, 1f, 1f, 0.85f)
+        GLES20.glDrawArrays(GLES20.GL_POINTS, 0, activeCount)
+        GLES20.glDisableVertexAttribArray(posHandle)
     }
 
     private fun drawSky(top: RgbColor, bottom: RgbColor) {
@@ -217,7 +359,7 @@ class HimalayanGlRenderer {
         private const val SOLID_VERTEX_SHADER = """
             attribute vec2 aPosition;
             void main() {
-                gl_PointSize = 3.5;
+                gl_PointSize = 4.5;
                 gl_Position = vec4(aPosition, 0.0, 1.0);
             }
         """
@@ -249,6 +391,59 @@ class HimalayanGlRenderer {
                 float dist = distance(vPos, uCenter);
                 float alpha = smoothstep(uRadius, uRadius * 0.25, dist);
                 gl_FragColor = vec4(uColor, alpha);
+            }
+        """
+
+        private const val CLOUD_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            varying vec2 vUv;
+            void main() {
+                vUv = aPosition * 0.5 + 0.5;
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+            }
+        """
+
+        private const val CLOUD_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform float uTime;
+            uniform float uCoverage;
+            uniform vec3 uCloudColor;
+
+            float hash(vec2 p) {
+                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+            }
+
+            float noise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                return mix(
+                    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+                    u.y
+                );
+            }
+
+            float fbm(vec2 p) {
+                float v = 0.0;
+                float a = 0.5;
+                for (int i = 0; i < 4; i++) {
+                    v += a * noise(p);
+                    p *= 2.02;
+                    a *= 0.5;
+                }
+                return v;
+            }
+
+            void main() {
+                float skyMask = smoothstep(0.35, 0.72, vUv.y);
+                vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
+                float n = fbm(uv);
+                float threshold = mix(0.78, 0.28, uCoverage);
+                float cloud = smoothstep(threshold, threshold + 0.24, n);
+                float alpha = cloud * skyMask * 0.78;
+                gl_FragColor = vec4(uCloudColor, alpha);
             }
         """
     }
