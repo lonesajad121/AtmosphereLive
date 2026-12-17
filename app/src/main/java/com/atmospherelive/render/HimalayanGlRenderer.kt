@@ -1,6 +1,7 @@
 package com.atmospherelive.render
 
 import android.opengl.GLES20
+import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -13,6 +14,7 @@ class HimalayanGlRenderer {
     private var solidProgram = 0
     private var discProgram = 0
     private var cloudProgram = 0
+    private var aspectRatio = 0.5625f
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -80,6 +82,9 @@ class HimalayanGlRenderer {
 
     fun onSurfaceChanged(width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
+        if (height > 0) {
+            aspectRatio = width.toFloat() / height.toFloat()
+        }
     }
 
     fun drawFrame(
@@ -267,6 +272,7 @@ class HimalayanGlRenderer {
         val posHandle = GLES20.glGetAttribLocation(discProgram, "aPosition")
         val centerHandle = GLES20.glGetUniformLocation(discProgram, "uCenter")
         val radiusHandle = GLES20.glGetUniformLocation(discProgram, "uRadius")
+        val aspectHandle = GLES20.glGetUniformLocation(discProgram, "uAspect")
         val colorHandle = GLES20.glGetUniformLocation(discProgram, "uColor")
 
         discBuffer.position(0)
@@ -275,6 +281,7 @@ class HimalayanGlRenderer {
 
         GLES20.glUniform2f(centerHandle, cx, cy)
         GLES20.glUniform1f(radiusHandle, radius)
+        GLES20.glUniform1f(aspectHandle, aspectRatio)
         GLES20.glUniform3f(colorHandle, color.r, color.g, color.b)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -324,6 +331,11 @@ class HimalayanGlRenderer {
         GLES20.glAttachShader(program, vs)
         GLES20.glAttachShader(program, fs)
         GLES20.glLinkProgram(program)
+        val linkStatus = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
+        if (linkStatus[0] == 0) {
+            Log.e("HimalayanGlRenderer", "Program link error: ${GLES20.glGetProgramInfoLog(program)}")
+        }
         return program
     }
 
@@ -331,6 +343,11 @@ class HimalayanGlRenderer {
         val shader = GLES20.glCreateShader(type)
         GLES20.glShaderSource(shader, source)
         GLES20.glCompileShader(shader)
+        val compileStatus = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compileStatus, 0)
+        if (compileStatus[0] == 0) {
+            Log.e("HimalayanGlRenderer", "Shader compile error ($type): ${GLES20.glGetShaderInfoLog(shader)}")
+        }
         return shader
     }
 
@@ -386,9 +403,12 @@ class HimalayanGlRenderer {
             varying vec2 vPos;
             uniform vec2 uCenter;
             uniform float uRadius;
+            uniform float uAspect;
             uniform vec3 uColor;
             void main() {
-                float dist = distance(vPos, uCenter);
+                vec2 d = vPos - uCenter;
+                d.x *= uAspect;
+                float dist = length(d);
                 float alpha = smoothstep(uRadius, uRadius * 0.25, dist);
                 gl_FragColor = vec4(uColor, alpha);
             }
@@ -440,9 +460,9 @@ class HimalayanGlRenderer {
                 float skyMask = smoothstep(0.35, 0.72, vUv.y);
                 vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
                 float n = fbm(uv);
-                float threshold = mix(0.78, 0.28, uCoverage);
-                float cloud = smoothstep(threshold, threshold + 0.24, n);
-                float alpha = cloud * skyMask * 0.78;
+                float threshold = mix(0.56, 0.24, uCoverage);
+                float cloud = smoothstep(threshold, threshold + 0.18, n);
+                float alpha = cloud * skyMask * 0.88;
                 gl_FragColor = vec4(uCloudColor, alpha);
             }
         """

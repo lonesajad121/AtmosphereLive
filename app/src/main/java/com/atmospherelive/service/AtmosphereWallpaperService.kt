@@ -70,7 +70,9 @@ class AtmosphereWallpaperService : WallpaperService() {
         private fun refreshWeatherSnapshotAsync() {
             if (weatherExecutor.isShutdown) return
             weatherExecutor.execute {
-                val snapshot = WeatherRenderMapper.fromWeatherData(settingsManager.getCachedWeather())
+                val cached = settingsManager.getCachedWeather()
+                val snapshot = WeatherRenderMapper.fromWeatherData(cached)
+                android.util.Log.d("AtmosphereWallpaper", "Updated weather snapshot: ${snapshot.effectType}, clouds=${snapshot.cloudCoverage}")
                 renderThread?.updateWeatherState(snapshot)
             }
         }
