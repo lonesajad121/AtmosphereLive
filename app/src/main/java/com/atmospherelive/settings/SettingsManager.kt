@@ -12,15 +12,45 @@ class SettingsManager(context: Context) {
 
     fun saveLocation(location: LocationData) {
         if (!CoordinateValidator.isValidCoordinates(location.latitude, location.longitude)) return
-        prefs.edit()
+        val normalizedTz = CoordinateValidator.normalizeTimezone(location.timezoneId)
+        val editor = prefs.edit()
             .putFloat("loc_lat", location.latitude.toFloat())
             .putFloat("loc_lon", location.longitude.toFloat())
-            .putString("loc_tz", CoordinateValidator.normalizeTimezone(location.timezoneId))
+            .putString("loc_tz", normalizedTz)
             .putBoolean("loc_manual", location.isManual)
             .putLong("loc_updated_at", location.updatedAtMillis)
             .putString("loc_place_name", location.placeName)
             .putString("loc_region", location.region)
-            .apply()
+
+        if (location.isManual) {
+            editor
+                .putBoolean("has_saved_manual", true)
+                .putFloat("manual_lat", location.latitude.toFloat())
+                .putFloat("manual_lon", location.longitude.toFloat())
+                .putString("manual_tz", normalizedTz)
+                .putString("manual_place_name", location.placeName)
+                .putString("manual_region", location.region)
+        }
+        editor.apply()
+    }
+
+    fun getSavedManualLocation(): LocationData? {
+        if (!prefs.getBoolean("has_saved_manual", false)) return null
+        val lat = prefs.getFloat("manual_lat", 0f).toDouble()
+        val lon = prefs.getFloat("manual_lon", 0f).toDouble()
+        if (!CoordinateValidator.isValidCoordinates(lat, lon)) return null
+        val tz = prefs.getString("manual_tz", LocationData.DEFAULT_TIMEZONE) ?: LocationData.DEFAULT_TIMEZONE
+        val placeName = prefs.getString("manual_place_name", "") ?: ""
+        val region = prefs.getString("manual_region", "") ?: ""
+        return LocationData(
+            latitude = lat,
+            longitude = lon,
+            timezoneId = CoordinateValidator.normalizeTimezone(tz),
+            isManual = true,
+            updatedAtMillis = System.currentTimeMillis(),
+            placeName = placeName,
+            region = region
+        )
     }
 
     fun getCachedLocation(): LocationData {

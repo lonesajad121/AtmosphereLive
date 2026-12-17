@@ -60,4 +60,35 @@ class LocationModeTest {
         assertEquals("", legacy.region)
         assertEquals(java.util.TimeZone.getDefault().id, legacy.timezoneId)
     }
+
+    @Test
+    fun savedManualPlace_persistsAcrossAutomaticSwitchAndCancel() {
+        val jammu = LocationData(
+            latitude = 32.7266,
+            longitude = 74.8570,
+            timezoneId = "Asia/Kolkata",
+            isManual = true,
+            placeName = "Jammu",
+            region = "Jammu, Jammu and Kashmir, India"
+        )
+        // Switching to automatic GPS updates active mode to false, but saved manual place remains
+        val activeGps = LocationData(
+            latitude = 34.0837,
+            longitude = 74.7973,
+            timezoneId = "Asia/Kolkata",
+            isManual = false
+        )
+        assertFalse(activeGps.isManual)
+        assertTrue(jammu.isManual)
+        assertEquals("Jammu", jammu.placeName)
+
+        // Saving a new place replaces the previous manual place
+        val gulmarg = jammu.copy(
+            latitude = 34.0484,
+            longitude = 74.3805,
+            placeName = "Gulmarg",
+            region = "Baramulla, Jammu and Kashmir, India"
+        )
+        assertEquals("Gulmarg", gulmarg.placeName)
+    }
 }

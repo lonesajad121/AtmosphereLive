@@ -160,9 +160,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun showManualLocationDialog() {
         val geocodingRepo = GeocodingRepository()
+        val savedManual = settingsManager.getSavedManualLocation()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 24, 48, 8)
+        }
+        val savedPlaceLabel = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, 12)
+            if (savedManual != null) {
+                val summary = if (savedManual.placeName.isNotBlank()) {
+                    val reg = if (savedManual.region.isNotBlank()) ", ${savedManual.region}" else ""
+                    "${savedManual.placeName}$reg"
+                } else {
+                    String.format(Locale.US, "%.4f, %.4f (%s)", savedManual.latitude, savedManual.longitude, savedManual.timezoneId)
+                }
+                text = "Previously saved: $summary"
+            } else {
+                visibility = android.view.View.GONE
+            }
         }
         val searchInput = EditText(this).apply {
             hint = "Search city, town or village..."
@@ -179,12 +195,23 @@ class MainActivity : AppCompatActivity() {
                 420
             )
         }
+        container.addView(savedPlaceLabel)
         container.addView(searchInput)
         container.addView(statusLabel)
         container.addView(resultsList)
 
         var currentResults = emptyList<PlaceResult>()
-        var selectedPlace: PlaceResult? = null
+        var selectedPlace: PlaceResult? = savedManual?.let {
+            PlaceResult(
+                name = it.placeName.ifBlank { "Saved Location" },
+                admin1 = "",
+                admin2 = it.region,
+                country = "",
+                latitude = it.latitude,
+                longitude = it.longitude,
+                timezoneId = it.timezoneId
+            )
+        }
         var searchJob: Job? = null
 
         val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, mutableListOf())
