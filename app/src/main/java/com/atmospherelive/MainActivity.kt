@@ -86,13 +86,18 @@ class MainActivity : AppCompatActivity() {
     private fun syncLocationAndWeather() {
         binding.weatherStatusText.text = "Weather: Syncing..."
         uiScope.launch {
-            val loc = locationHelper.detectForegroundLocation()
-            weatherRepository.refreshWeather(loc.latitude, loc.longitude)
-            refreshDashboard()
+            val cachedLoc = settingsManager.getCachedLocation()
+            val loc = if (cachedLoc.isManual) {
+                cachedLoc
+            } else {
+                locationHelper.detectForegroundLocation()
+            }
+            val weather = weatherRepository.refreshWeather(loc.latitude, loc.longitude)
+            refreshDashboard(weather)
         }
     }
 
-    private fun refreshDashboard() {
+    private fun refreshDashboard(weatherOverride: com.atmospherelive.weather.WeatherData? = null) {
         val cal = Calendar.getInstance()
         val hourFloat = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
         val phase = DayNightCalculator.classifyPhase(hourFloat)
@@ -117,7 +122,7 @@ class MainActivity : AppCompatActivity() {
             "OpenGL ES 2.0 • Adaptive (${targetFps} FPS)"
         }
 
-        val weather = weatherRepository.getCachedWeather()
+        val weather = weatherOverride ?: weatherRepository.getCachedWeather()
         val cacheTag = if (weather.isFromCache) " (cached)" else ""
         binding.weatherStatusText.text = String.format(
             Locale.US,

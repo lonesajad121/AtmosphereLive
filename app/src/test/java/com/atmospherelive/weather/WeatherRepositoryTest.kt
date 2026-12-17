@@ -56,4 +56,17 @@ class WeatherRepositoryTest {
         assertTrue(result.isFromCache)
         assertEquals(WeatherCondition.CLOUDY, result.condition)
     }
+
+    @Test
+    fun refreshWeather_returnsCachedDataOnNetworkException() = runTest {
+        val cached = WeatherData(condition = WeatherCondition.RAIN, temperatureC = 8.0, isFromCache = true)
+        val cache = InMemoryCache(cached)
+        val repo = WeatherRepository(cache) { _, _ ->
+            throw java.io.IOException("Network unreachable")
+        }
+
+        val result = repo.refreshWeather(34.0837, 74.7973)
+        assertTrue(result.isFromCache)
+        assertEquals(WeatherCondition.RAIN, result.condition)
+    }
 }

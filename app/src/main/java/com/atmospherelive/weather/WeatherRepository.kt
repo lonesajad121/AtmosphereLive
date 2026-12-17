@@ -1,5 +1,6 @@
 package com.atmospherelive.weather
 
+import android.util.Log
 import com.atmospherelive.location.CoordinateValidator
 import com.atmospherelive.settings.SettingsManager
 import kotlinx.coroutines.Dispatchers
@@ -26,18 +27,30 @@ class WeatherRepository(
 
     suspend fun refreshWeather(lat: Double, lon: Double): WeatherData {
         if (!CoordinateValidator.isValidCoordinates(lat, lon)) {
+            logWarn("Invalid coordinates ($lat, $lon); falling back to cached weather")
             return cache.getCachedWeather()
         }
 
+        logInfo("Starting weather sync for lat=$lat, lon=$lon")
         val rawJson = try {
             fetcher(lat, lon)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            logWarn("Weather fetch exception: ${e.javaClass.simpleName}: ${e.message}")
             null
-        } ?: return cache.getCachedWeather()
+        }
+
+        if (rawJson == null) {
+            logWarn("Weather fetch returned null; using cached fallback")
+            return cache.getCachedWeather()
+        }
 
         val parsed = OpenMeteoParser.parseCurrentWeather(rawJson)
-            ?: return cache.getCachedWeather()
+        if (parsed == null) {
+            logWarn("Weather JSON parse failed; using cached fallback")
+            return cache.getCachedWeather()
+        }
 
+        logInfo("Weather parsed successfully: ${parsed.condition}, ${parsed.temperatureC}C")
         cache.saveWeather(parsed)
         return parsed
     }
@@ -45,6 +58,16 @@ class WeatherRepository(
     fun getCachedWeather(): WeatherData = cache.getCachedWeather()
 
     companion object {
+        private const val TAG = "WeatherRepository"
+
+        private fun logInfo(msg: String) {
+            runCatching { Log.d(TAG, msg) }
+        }
+
+        private fun logWarn(msg: String) {
+            runCatching { Log.w(TAG, msg) }
+        }
+
         suspend fun defaultOpenMeteoFetch(lat: Double, lon: Double): String? = withContext(Dispatchers.IO) {
             val urlString =
                 "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
@@ -55,9 +78,12 @@ class WeatherRepository(
                 requestMethod = "GET"
             }
             try {
-                if (connection.responseCode in 200..299) {
+                val code = connection.responseCode
+                logInfo("Open-Meteo HTTP status: $code")
+                if (code in 200..299) {
                     connection.inputStream.bufferedReader().use { it.readText() }
                 } else {
+                    logWarn("Open-Meteo non-2xx HTTP status: $code")
                     null
                 }
             } finally {
