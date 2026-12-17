@@ -1,0 +1,219 @@
+package com.atmospherelive.service
+
+import android.content.Context
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.os.PowerManager
+import android.service.wallpaper.WallpaperService
+import android.view.SurfaceHolder
+import com.atmospherelive.render.DayNightCalculator
+import com.atmospherelive.render.HimalayanGlRenderer
+import com.atmospherelive.render.RenderConfig
+import java.util.Calendar
+
+class AtmosphereWallpaperService : WallpaperService() {
+
+    override fun onCreateEngine(): Engine = AtmosphereEngine()
+
+    inner class AtmosphereEngine : Engine() {
+
+        private var renderThread: GlRenderThread? = null
+
+        override fun onSurfaceCreated(holder: SurfaceHolder) {
+            super.onSurfaceCreated(holder)
+            stopRenderThread()
+            renderThread = GlRenderThread(applicationContext, holder).also {
+                it.start()
+            }
+        }
+
+        override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            super.onSurfaceChanged(holder, format, width, height)
+            renderThread?.onSurfaceChanged(width, height)
+        }
+
+        override fun onVisibilityChanged(visible: Boolean) {
+            super.onVisibilityChanged(visible)
+            renderThread?.setVisible(visible)
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            super.onSurfaceDestroyed(holder)
+            stopRenderThread()
+        }
+
+        override fun onDestroy() {
+            stopRenderThread()
+            super.onDestroy()
+        }
+
+        private fun stopRenderThread() {
+            renderThread?.requestExitAndWait()
+            renderThread = null
+        }
+    }
+
+    private class GlRenderThread(
+        private val context: Context,
+        private val holder: SurfaceHolder
+    ) : Thread("AtmosphereGlThread") {
+
+        private val lock = Object()
+        private var shouldExit = false
+        private var visible = false
+        private var width = 0
+        private var height = 0
+        private var sizeChanged = false
+
+        private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+        private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+        private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+
+        private val renderer = HimalayanGlRenderer()
+        private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        private val startTimeMs = System.currentTimeMillis()
+
+        fun setVisible(isVisible: Boolean) {
+            synchronized(lock) {
+                visible = isVisible
+                lock.notifyAll()
+            }
+        }
+
+        fun onSurfaceChanged(w: Int, h: Int) {
+            synchronized(lock) {
+                width = w
+                height = h
+                sizeChanged = true
+                lock.notifyAll()
+            }
+        }
+
+        fun requestExitAndWait() {
+            synchronized(lock) {
+                shouldExit = true
+                lock.notifyAll()
+            }
+            try {
+                join(1500)
+            } catch (_: InterruptedException) {
+                currentThread().interrupt()
+            }
+        }
+
+        override fun run() {
+            if (!initEgl()) {
+                releaseEgl()
+                return
+            }
+
+            renderer.onSurfaceCreated()
+
+            while (true) {
+                var currentWidth: Int
+                var currentHeight: Int
+                var changed: Boolean
+
+                synchronized(lock) {
+                    while (!shouldExit && (!visible || width <= 0 || height <= 0)) {
+                        try {
+                            lock.wait()
+                        } catch (_: InterruptedException) {
+                            shouldExit = true
+                            break
+                        }
+                    }
+                    if (shouldExit) break
+                    currentWidth = width
+                    currentHeight = height
+                    changed = sizeChanged
+                    sizeChanged = false
+                }
+
+                if (changed) {
+                    renderer.onSurfaceChanged(currentWidth, currentHeight)
+                }
+
+                val cal = Calendar.getInstance()
+                val hourFloat = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
+                val state = DayNightCalculator.calculate(hourFloat)
+                val elapsedSec = (System.currentTimeMillis() - startTimeMs) / 1000f
+
+                renderer.drawFrame(state, elapsedSec)
+                EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+
+                val isBatterySaver = powerManager?.isPowerSaveMode == true
+                val targetFps = RenderConfig.resolveTargetFps(isBatterySaver)
+                val sleepMs = RenderConfig.frameIntervalMs(targetFps)
+                try {
+                    sleep(sleepMs)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+
+            releaseEgl()
+        }
+
+        private fun initEgl(): Boolean {
+            eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) return false
+
+            val version = IntArray(2)
+            if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return false
+
+            val attribList = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_NONE
+            )
+
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val numConfigs = IntArray(1)
+            if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, 1, numConfigs, 0)) {
+                return false
+            }
+            val config = configs[0] ?: return false
+
+            val contextAttribs = intArrayOf(
+                EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+                EGL14.EGL_NONE
+            )
+            eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            if (eglContext == EGL14.EGL_NO_CONTEXT) return false
+
+            val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
+            eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, config, holder.surface, surfaceAttribs, 0)
+            if (eglSurface == EGL14.EGL_NO_SURFACE) return false
+
+            return EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+        }
+
+        private fun releaseEgl() {
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(
+                    eglDisplay,
+                    EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_CONTEXT
+                )
+                if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(eglDisplay, eglSurface)
+                    eglSurface = EGL14.EGL_NO_SURFACE
+                }
+                if (eglContext != EGL14.EGL_NO_CONTEXT) {
+                    EGL14.eglDestroyContext(eglDisplay, eglContext)
+                    eglContext = EGL14.EGL_NO_CONTEXT
+                }
+                EGL14.eglTerminate(eglDisplay)
+                eglDisplay = EGL14.EGL_NO_DISPLAY
+            }
+        }
+    }
+}
