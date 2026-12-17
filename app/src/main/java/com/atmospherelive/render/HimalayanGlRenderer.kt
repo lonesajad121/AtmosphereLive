@@ -69,9 +69,11 @@ class HimalayanGlRenderer(private val context: Context) {
         else 0.048f + Random.nextFloat() * 0.025f
     }
     private val rainLength = FloatArray(maxRainDrops) { i ->
-        if (i < maxRainDrops / 2) 0.030f + Random.nextFloat() * 0.015f
-        else 0.048f + Random.nextFloat() * 0.020f
+        if (i < maxRainDrops / 2) 0.026f + Random.nextFloat() * 0.016f
+        else 0.042f + Random.nextFloat() * 0.024f
     }
+    private val rainWidthJitter = FloatArray(maxRainDrops) { 0.75f + Random.nextFloat() * 0.50f }
+    private val rainSlantJitter = FloatArray(maxRainDrops) { 0.85f + Random.nextFloat() * 0.40f }
     private val rainVertices = FloatArray(maxRainDrops * 12)
     private val rainBuffer = createFloatBuffer(rainVertices)
 
@@ -269,34 +271,40 @@ class HimalayanGlRenderer(private val context: Context) {
         dt: Float
     ) {
         if (count <= 0) return
-        val windDx = windVelocity * 0.032f
+        val baseWindDx = windVelocity * 0.065f + 0.012f
         val frameScale = dt * 60f
         for (k in 0 until count) {
             val i = startIdx + k
-            rainY[i] -= rainSpeed[i] * frameScale
-            rainX[i] += windDx * 0.35f * frameScale
+            val dropDx = baseWindDx * rainSlantJitter[i]
+            val safeLen = rainLength[i].coerceAtLeast(0.001f)
+            val dyMove = rainSpeed[i] * frameScale
+            val dxMove = dyMove * (dropDx / safeLen)
+            rainY[i] -= dyMove
+            rainX[i] += dxMove
             if (rainY[i] < -1.05f) {
                 rainY[i] = 1.05f
                 rainX[i] = Random.nextFloat() * 2f - 1f
             }
             val x0 = rainX[i]
             val y0 = rainY[i]
-            val x1 = x0 + windDx
+            val x1 = x0 + dropDx
             val y1 = y0 - rainLength[i]
+            val botHalfW = halfWidth * rainWidthJitter[i]
+            val topHalfW = botHalfW * 0.45f
             val vIdx = k * 12
-            // Triangle 1
-            rainVertices[vIdx] = x0 - halfWidth
+            // Triangle 1 (tapered top -> wider bottom)
+            rainVertices[vIdx] = x0 - topHalfW
             rainVertices[vIdx + 1] = y0
-            rainVertices[vIdx + 2] = x1 - halfWidth
+            rainVertices[vIdx + 2] = x1 - botHalfW
             rainVertices[vIdx + 3] = y1
-            rainVertices[vIdx + 4] = x0 + halfWidth
+            rainVertices[vIdx + 4] = x0 + topHalfW
             rainVertices[vIdx + 5] = y0
             // Triangle 2
-            rainVertices[vIdx + 6] = x0 + halfWidth
+            rainVertices[vIdx + 6] = x0 + topHalfW
             rainVertices[vIdx + 7] = y0
-            rainVertices[vIdx + 8] = x1 - halfWidth
+            rainVertices[vIdx + 8] = x1 - botHalfW
             rainVertices[vIdx + 9] = y1
-            rainVertices[vIdx + 10] = x1 + halfWidth
+            rainVertices[vIdx + 10] = x1 + botHalfW
             rainVertices[vIdx + 11] = y1
         }
         rainBuffer.clear()
