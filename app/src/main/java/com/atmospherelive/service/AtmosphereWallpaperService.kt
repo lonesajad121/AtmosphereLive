@@ -113,9 +113,10 @@ class AtmosphereWallpaperService : WallpaperService() {
             renderer.onSurfaceCreated()
 
             while (true) {
-                var currentWidth: Int
-                var currentHeight: Int
-                var changed: Boolean
+                var currentWidth = 0
+                var currentHeight = 0
+                var changed = false
+                var exitLoop = false
 
                 synchronized(lock) {
                     while (!shouldExit && (!visible || width <= 0 || height <= 0)) {
@@ -126,12 +127,17 @@ class AtmosphereWallpaperService : WallpaperService() {
                             break
                         }
                     }
-                    if (shouldExit) break
-                    currentWidth = width
-                    currentHeight = height
-                    changed = sizeChanged
-                    sizeChanged = false
+                    if (shouldExit) {
+                        exitLoop = true
+                    } else {
+                        currentWidth = width
+                        currentHeight = height
+                        changed = sizeChanged
+                        sizeChanged = false
+                    }
                 }
+
+                if (exitLoop) break
 
                 if (changed) {
                     renderer.onSurfaceChanged(currentWidth, currentHeight)
