@@ -5,7 +5,9 @@ data class LocationData(
     val longitude: Double = DEFAULT_LONGITUDE,
     val timezoneId: String = DEFAULT_TIMEZONE,
     val isManual: Boolean = false,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val placeName: String = "",
+    val region: String = ""
 ) {
     companion object {
         const val DEFAULT_LATITUDE = 34.0837   // Srinagar, Kashmir

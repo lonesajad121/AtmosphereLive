@@ -18,6 +18,8 @@ class SettingsManager(context: Context) {
             .putString("loc_tz", CoordinateValidator.normalizeTimezone(location.timezoneId))
             .putBoolean("loc_manual", location.isManual)
             .putLong("loc_updated_at", location.updatedAtMillis)
+            .putString("loc_place_name", location.placeName)
+            .putString("loc_region", location.region)
             .apply()
     }
 
@@ -27,8 +29,10 @@ class SettingsManager(context: Context) {
         val tz = prefs.getString("loc_tz", LocationData.DEFAULT_TIMEZONE) ?: LocationData.DEFAULT_TIMEZONE
         val isManual = prefs.getBoolean("loc_manual", false)
         val updatedAt = prefs.getLong("loc_updated_at", 0L)
+        val placeName = prefs.getString("loc_place_name", "") ?: ""
+        val region = prefs.getString("loc_region", "") ?: ""
         return if (CoordinateValidator.isValidCoordinates(lat, lon)) {
-            LocationData(lat, lon, CoordinateValidator.normalizeTimezone(tz), isManual, updatedAt)
+            LocationData(lat, lon, CoordinateValidator.normalizeTimezone(tz), isManual, updatedAt, placeName, region)
         } else {
             LocationData()
         }

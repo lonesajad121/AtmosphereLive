@@ -34,4 +34,30 @@ class LocationModeTest {
         assertFalse(gps.isManual)
         assertTrue(CoordinateValidator.isValidCoordinates(gps.latitude, gps.longitude))
     }
+
+    @Test
+    fun locationData_preservesPlaceNameRegionAndBackwardCompatibility() {
+        val searchedPlace = LocationData(
+            latitude = 34.0484,
+            longitude = 74.3805,
+            timezoneId = CoordinateValidator.normalizeTimezone("Asia/Kolkata"),
+            isManual = true,
+            placeName = "Gulmarg",
+            region = "Baramulla, Jammu and Kashmir, India"
+        )
+        assertEquals("Gulmarg", searchedPlace.placeName)
+        assertEquals("Baramulla, Jammu and Kashmir, India", searchedPlace.region)
+        assertTrue(searchedPlace.isManual)
+
+        // Backward compatibility: older saved location without placeName or region
+        val legacy = LocationData(
+            latitude = 34.0837,
+            longitude = 74.7973,
+            timezoneId = CoordinateValidator.normalizeTimezone("Invalid/TZ"),
+            isManual = true
+        )
+        assertEquals("", legacy.placeName)
+        assertEquals("", legacy.region)
+        assertEquals(java.util.TimeZone.getDefault().id, legacy.timezoneId)
+    }
 }

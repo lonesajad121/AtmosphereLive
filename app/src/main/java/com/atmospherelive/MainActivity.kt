@@ -7,13 +7,20 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.atmospherelive.databinding.ActivityMainBinding
+import com.atmospherelive.location.GeocodingRepository
 import com.atmospherelive.location.LocationManagerHelper
+import com.atmospherelive.location.PlaceResult
 import com.atmospherelive.render.DayNightCalculator
 import com.atmospherelive.render.RenderConfig
 import com.atmospherelive.service.AtmosphereWallpaperService
@@ -24,6 +31,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
@@ -135,17 +143,101 @@ class MainActivity : AppCompatActivity() {
 
         val loc = settingsManager.getCachedLocation()
         val mode = if (loc.isManual) "Manual" else "GPS/Default"
-        binding.locationStatusText.text = String.format(
-            Locale.US,
-            "%s: %.4f, %.4f (%s)",
-            mode,
-            loc.latitude,
-            loc.longitude,
-            loc.timezoneId
-        )
+        binding.locationStatusText.text = if (loc.placeName.isNotBlank()) {
+            val regionPart = if (loc.region.isNotBlank()) ", ${loc.region}" else ""
+            "$mode: ${loc.placeName}$regionPart"
+        } else {
+            String.format(
+                Locale.US,
+                "%s: %.4f, %.4f (%s)",
+                mode,
+                loc.latitude,
+                loc.longitude,
+                loc.timezoneId
+            )
+        }
     }
 
     private fun showManualLocationDialog() {
+        val geocodingRepo = GeocodingRepository()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val searchInput = EditText(this).apply {
+            hint = "Search city, town or village..."
+        }
+        val statusLabel = TextView(this).apply {
+            text = "Type at least 2 characters to search"
+            textSize = 12f
+            setPadding(0, 8, 0, 8)
+        }
+        val resultsList = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                420
+            )
+        }
+        container.addView(searchInput)
+        container.addView(statusLabel)
+        container.addView(resultsList)
+
+        var currentResults = emptyList<PlaceResult>()
+        var selectedPlace: PlaceResult? = null
+        var searchJob: Job? = null
+
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, mutableListOf())
+        resultsList.adapter = adapter
+        resultsList.setOnItemClickListener { _, _, position, _ ->
+            selectedPlace = currentResults.getOrNull(position)
+        }
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val query = s?.toString().orEmpty().trim()
+                searchJob?.cancel()
+                if (query.length < 2) {
+                    currentResults = emptyList()
+                    selectedPlace = null
+                    adapter.clear()
+                    statusLabel.text = "Type at least 2 characters to search"
+                    return
+                }
+                searchJob = uiScope.launch {
+                    delay(350)
+                    statusLabel.text = "Searching..."
+                    val places = geocodingRepo.searchPlaces(query)
+                    currentResults = places
+                    selectedPlace = null
+                    adapter.clear()
+                    adapter.addAll(places.map { it.displayTitle() })
+                    statusLabel.text = if (places.isEmpty()) "No matching places found" else "Select a place:"
+                }
+            }
+        })
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Manual Location Search")
+            .setView(container)
+            .setPositiveButton("Save & Sync") { _, _ ->
+                val place = selectedPlace
+                if (place == null || locationHelper.setManualPlace(place) == null) {
+                    Toast.makeText(this, "Please select a valid place", Toast.LENGTH_SHORT).show()
+                } else {
+                    syncLocationAndWeather()
+                }
+            }
+            .setNeutralButton("Advanced (Lat/Lon)") { _, _ ->
+                showAdvancedLatLonDialog()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showAdvancedLatLonDialog() {
         val cached = settingsManager.getCachedLocation()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

@@ -112,6 +112,22 @@ class LocationManagerHelper(
         return manual
     }
 
+    fun setManualPlace(place: PlaceResult): LocationData? {
+        if (!CoordinateValidator.isValidCoordinates(place.latitude, place.longitude)) return null
+        val normalizedTz = CoordinateValidator.normalizeTimezone(place.timezoneId)
+        val manual = LocationData(
+            latitude = place.latitude,
+            longitude = place.longitude,
+            timezoneId = normalizedTz,
+            isManual = true,
+            updatedAtMillis = System.currentTimeMillis(),
+            placeName = place.name,
+            region = place.regionSummary()
+        )
+        settingsManager.saveLocation(manual)
+        return manual
+    }
+
     fun useAutomaticLocation(): LocationData {
         val cached = settingsManager.getCachedLocation()
         val updated = cached.copy(
