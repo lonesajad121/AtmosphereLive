@@ -26,6 +26,7 @@ class AtmosphereWallpaperService : WallpaperService() {
     inner class AtmosphereEngine : Engine() {
 
         private var renderThread: GlRenderThread? = null
+        private val threadLifecycleLock = Any()
         private val weatherExecutor: ExecutorService = Executors.newSingleThreadExecutor()
         private lateinit var settingsManager: SettingsManager
 
@@ -36,9 +37,14 @@ class AtmosphereWallpaperService : WallpaperService() {
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
-            stopRenderThread()
-            renderThread = GlRenderThread(applicationContext, holder).also {
-                it.start()
+            synchronized(threadLifecycleLock) {
+                if (!stopRenderThread()) {
+                    android.util.Log.e("AtmosphereWallpaper", "Cannot start new GlRenderThread while previous thread is alive")
+                    return
+                }
+                renderThread = GlRenderThread(applicationContext, holder).also {
+                    it.start()
+                }
             }
             refreshWeatherSnapshotAsync()
         }
@@ -72,14 +78,32 @@ class AtmosphereWallpaperService : WallpaperService() {
             weatherExecutor.execute {
                 val cached = settingsManager.getCachedWeather()
                 val snapshot = WeatherRenderMapper.fromWeatherData(cached)
-                android.util.Log.d("AtmosphereWallpaper", "Updated weather snapshot: ${snapshot.effectType}, clouds=${snapshot.cloudCoverage}")
+                android.util.Log.d(
+                    "AtmosphereWallpaper",
+                    "Raw WeatherData: cond=${cached.condition}, clouds=${cached.cloudCoverPercent}%, wind=${cached.windSpeedKmh}, precip=${cached.precipitationMm} | " +
+                        "RenderState: effect=${snapshot.effectType}, cloudCov=${snapshot.cloudCoverage}, windVel=${snapshot.windVelocity}, rain=${snapshot.rainIntensity}, snow=${snapshot.snowIntensity}, sunDim=${snapshot.sunDimFactor}"
+                )
                 renderThread?.updateWeatherState(snapshot)
             }
         }
 
-        private fun stopRenderThread() {
-            renderThread?.requestExitAndWait()
+        private fun stopRenderThread(): Boolean = synchronized(threadLifecycleLock) {
+            val thread = renderThread ?: return@synchronized true
+            thread.requestExitAndWait()
+            if (thread.isAlive) {
+                thread.interrupt()
+                try {
+                    thread.join(500)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                if (thread.isAlive) {
+                    android.util.Log.e("AtmosphereWallpaper", "Previous GlRenderThread still alive after interrupt; retaining reference")
+                    return@synchronized false
+                }
+            }
             renderThread = null
+            true
         }
     }
 

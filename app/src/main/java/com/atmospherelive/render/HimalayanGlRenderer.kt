@@ -15,6 +15,7 @@ class HimalayanGlRenderer {
     private var discProgram = 0
     private var cloudProgram = 0
     private var aspectRatio = 0.5625f
+    private var frameCounter = 0
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -133,6 +134,13 @@ class HimalayanGlRenderer {
     }
 
     private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float) {
+        frameCounter++
+        if (frameCounter % 120 == 1) {
+            Log.d(
+                "HimalayanGlRenderer",
+                "drawClouds: program=$cloudProgram, cov=${weather.cloudCoverage}, wind=${weather.windVelocity}"
+            )
+        }
         val isNight = state.starAlpha > 0.4f
         val r = if (isNight) 0.22f else 0.96f
         val g = if (isNight) 0.26f else 0.97f
@@ -154,6 +162,12 @@ class HimalayanGlRenderer {
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
+        if (frameCounter % 120 == 1) {
+            val err = GLES20.glGetError()
+            if (err != GLES20.GL_NO_ERROR) {
+                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
+            }
+        }
     }
 
     private fun drawFogOverlay(state: DayNightState, density: Float) {
@@ -171,6 +185,12 @@ class HimalayanGlRenderer {
         GLES20.glUniform4f(colorHandle, r, g, b, density.coerceIn(0f, 0.70f))
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
+        if (frameCounter % 120 == 1) {
+            val err = GLES20.glGetError()
+            if (err != GLES20.GL_NO_ERROR) {
+                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
+            }
+        }
     }
 
     private fun drawRain(intensity: Float, windVelocity: Float) {
@@ -251,6 +271,12 @@ class HimalayanGlRenderer {
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
+        if (frameCounter % 120 == 1) {
+            val err = GLES20.glGetError()
+            if (err != GLES20.GL_NO_ERROR) {
+                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
+            }
+        }
         GLES20.glDisableVertexAttribArray(factorHandle)
     }
 
@@ -286,6 +312,12 @@ class HimalayanGlRenderer {
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
+        if (frameCounter % 120 == 1) {
+            val err = GLES20.glGetError()
+            if (err != GLES20.GL_NO_ERROR) {
+                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
+            }
+        }
     }
 
     private fun drawMountainLayer(buffer: FloatBuffer, vertexCount: Int, color: RgbColor) {
@@ -409,7 +441,9 @@ class HimalayanGlRenderer {
                 vec2 d = vPos - uCenter;
                 d.x *= uAspect;
                 float dist = length(d);
-                float alpha = smoothstep(uRadius, uRadius * 0.25, dist);
+                float core = smoothstep(uRadius * 0.42, uRadius * 0.18, dist);
+                float halo = exp(-dist / (uRadius * 0.45)) * 0.55;
+                float alpha = clamp(core + halo * smoothstep(uRadius, uRadius * 0.2, dist), 0.0, 1.0);
                 gl_FragColor = vec4(uColor, alpha);
             }
         """
@@ -462,7 +496,9 @@ class HimalayanGlRenderer {
                 float n = fbm(uv);
                 float threshold = mix(0.56, 0.24, uCoverage);
                 float cloud = smoothstep(threshold, threshold + 0.18, n);
-                float alpha = cloud * skyMask * 0.88;
+                // Temporary diagnostic band: subtle visible veil in upper sky when uCoverage > 0.05
+                float diagBand = smoothstep(0.65, 0.85, vUv.y) * 0.25 * step(0.05, uCoverage);
+                float alpha = clamp(cloud * skyMask * 0.88 + diagBand, 0.0, 0.92);
                 gl_FragColor = vec4(uCloudColor, alpha);
             }
         """
