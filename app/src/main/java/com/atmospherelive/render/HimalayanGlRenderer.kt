@@ -181,12 +181,6 @@ class HimalayanGlRenderer {
         GLES20.glUniform4f(colorHandle, r, g, b, density.coerceIn(0f, 0.70f))
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
-        if (frameCounter % 120 == 1) {
-            val err = GLES20.glGetError()
-            if (err != GLES20.GL_NO_ERROR) {
-                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
-            }
-        }
     }
 
     private fun drawRain(intensity: Float, windVelocity: Float) {
@@ -267,12 +261,6 @@ class HimalayanGlRenderer {
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
-        if (frameCounter % 120 == 1) {
-            val err = GLES20.glGetError()
-            if (err != GLES20.GL_NO_ERROR) {
-                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
-            }
-        }
         GLES20.glDisableVertexAttribArray(factorHandle)
     }
 
@@ -308,12 +296,6 @@ class HimalayanGlRenderer {
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
-        if (frameCounter % 120 == 1) {
-            val err = GLES20.glGetError()
-            if (err != GLES20.GL_NO_ERROR) {
-                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
-            }
-        }
     }
 
     private fun drawMountainLayer(buffer: FloatBuffer, vertexCount: Int, color: RgbColor) {
@@ -377,57 +359,6 @@ class HimalayanGlRenderer {
             Log.e("HimalayanGlRenderer", "Shader compile error ($type): ${GLES20.glGetShaderInfoLog(shader)}")
         }
         return shader
-    }
-
-    private fun drawCloudProgramDiagnosticRect(cx: Float, cy: Float, halfW: Float, halfH: Float) {
-        diagRectBuffer.clear()
-        diagRectBuffer.put(
-            floatArrayOf(
-                cx - halfW, cy + halfH,
-                cx - halfW, cy - halfH,
-                cx + halfW, cy + halfH,
-                cx + halfW, cy - halfH
-            )
-        )
-        diagRectBuffer.position(0)
-        GLES20.glUseProgram(cloudProgram)
-        val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
-        val diagHandle = GLES20.glGetUniformLocation(cloudProgram, "uDiagnosticMode")
-        if (posHandle < 0 || diagHandle < 0) {
-            Log.e("HimalayanGlRenderer", "Invalid cloudProgram diag handles: pos=$posHandle, diag=$diagHandle")
-            return
-        }
-        GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, diagRectBuffer)
-        GLES20.glUniform1i(diagHandle, 1)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(posHandle)
-        GLES20.glUniform1i(diagHandle, 0)
-        val err = GLES20.glGetError()
-        if (err != GLES20.GL_NO_ERROR) {
-            Log.e("HimalayanGlRenderer", "glError after cloudProgram diag rect: $err")
-        }
-    }
-
-    private fun drawDiagnosticRect(cx: Float, cy: Float, halfW: Float, halfH: Float, r: Float, g: Float, b: Float) {
-        diagRectBuffer.clear()
-        diagRectBuffer.put(
-            floatArrayOf(
-                cx - halfW, cy + halfH,
-                cx - halfW, cy - halfH,
-                cx + halfW, cy + halfH,
-                cx + halfW, cy - halfH
-            )
-        )
-        diagRectBuffer.position(0)
-        GLES20.glUseProgram(solidProgram)
-        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
-        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
-        GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, diagRectBuffer)
-        GLES20.glUniform4f(colorHandle, r, g, b, 1f)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(posHandle)
     }
 
     companion object {
