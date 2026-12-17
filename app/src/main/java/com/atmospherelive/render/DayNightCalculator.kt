@@ -20,6 +20,7 @@ data class RgbColor(val r: Float, val g: Float, val b: Float)
 data class DayNightState(
     val phase: DayPhase,
     val skyTop: RgbColor,
+    val skyMid: RgbColor,
     val skyBottom: RgbColor,
     val farMountain: RgbColor,
     val midMountain: RgbColor,
@@ -53,23 +54,26 @@ object DayNightCalculator {
         val h = ((hourFloat % 24f) + 24f) % 24f
         val phase = classifyPhase(h)
 
-        val (skyTop, skyBottom, farMtn, midMtn, nearMtn) = when (phase) {
+        val (skyTop, skyMid, skyBottom, farMtn, midMtn, nearMtn) = when (phase) {
             DayPhase.DAWN -> Palette(
-                RgbColor(0.10f, 0.13f, 0.28f),
-                RgbColor(0.45f, 0.30f, 0.42f),
+                RgbColor(0.08f, 0.12f, 0.30f),
+                RgbColor(0.32f, 0.24f, 0.44f),
+                RgbColor(0.55f, 0.34f, 0.44f),
                 RgbColor(0.18f, 0.18f, 0.30f),
                 RgbColor(0.12f, 0.13f, 0.22f),
                 RgbColor(0.07f, 0.08f, 0.14f)
             )
             DayPhase.SUNRISE -> Palette(
-                RgbColor(0.22f, 0.38f, 0.65f),
-                RgbColor(0.95f, 0.56f, 0.35f),
+                RgbColor(0.14f, 0.28f, 0.58f),
+                RgbColor(0.62f, 0.44f, 0.62f),
+                RgbColor(0.96f, 0.58f, 0.34f),
                 RgbColor(0.32f, 0.30f, 0.45f),
                 RgbColor(0.20f, 0.20f, 0.32f),
                 RgbColor(0.11f, 0.11f, 0.18f)
             )
             DayPhase.MORNING -> Palette(
                 RgbColor(0.14f, 0.48f, 0.85f),
+                RgbColor(0.36f, 0.66f, 0.92f),
                 RgbColor(0.58f, 0.82f, 0.96f),
                 RgbColor(0.42f, 0.56f, 0.74f),
                 RgbColor(0.26f, 0.38f, 0.55f),
@@ -77,34 +81,39 @@ object DayNightCalculator {
             )
             DayPhase.AFTERNOON -> Palette(
                 RgbColor(0.11f, 0.44f, 0.82f),
+                RgbColor(0.32f, 0.62f, 0.90f),
                 RgbColor(0.52f, 0.78f, 0.95f),
                 RgbColor(0.38f, 0.52f, 0.70f),
                 RgbColor(0.23f, 0.34f, 0.50f),
                 RgbColor(0.12f, 0.19f, 0.30f)
             )
             DayPhase.GOLDEN_HOUR -> Palette(
-                RgbColor(0.20f, 0.35f, 0.62f),
-                RgbColor(0.94f, 0.66f, 0.36f),
+                RgbColor(0.14f, 0.28f, 0.58f),
+                RgbColor(0.64f, 0.46f, 0.60f),
+                RgbColor(0.96f, 0.64f, 0.34f),
                 RgbColor(0.36f, 0.34f, 0.48f),
                 RgbColor(0.22f, 0.22f, 0.34f),
                 RgbColor(0.11f, 0.12f, 0.20f)
             )
             DayPhase.SUNSET -> Palette(
-                RgbColor(0.16f, 0.18f, 0.42f),
-                RgbColor(0.88f, 0.38f, 0.28f),
+                RgbColor(0.10f, 0.16f, 0.44f),
+                RgbColor(0.62f, 0.36f, 0.56f),
+                RgbColor(0.96f, 0.56f, 0.28f),
                 RgbColor(0.26f, 0.20f, 0.34f),
                 RgbColor(0.16f, 0.14f, 0.25f),
                 RgbColor(0.08f, 0.08f, 0.15f)
             )
             DayPhase.TWILIGHT -> Palette(
-                RgbColor(0.06f, 0.08f, 0.22f),
-                RgbColor(0.28f, 0.20f, 0.38f),
+                RgbColor(0.06f, 0.08f, 0.24f),
+                RgbColor(0.24f, 0.18f, 0.38f),
+                RgbColor(0.42f, 0.24f, 0.40f),
                 RgbColor(0.14f, 0.15f, 0.26f),
                 RgbColor(0.09f, 0.10f, 0.19f),
                 RgbColor(0.05f, 0.06f, 0.11f)
             )
             DayPhase.NIGHT -> Palette(
                 RgbColor(0.03f, 0.05f, 0.13f),
+                RgbColor(0.06f, 0.09f, 0.20f),
                 RgbColor(0.09f, 0.13f, 0.27f),
                 RgbColor(0.10f, 0.13f, 0.23f),
                 RgbColor(0.06f, 0.09f, 0.17f),
@@ -137,6 +146,7 @@ object DayNightCalculator {
         return DayNightState(
             phase = phase,
             skyTop = skyTop,
+            skyMid = skyMid,
             skyBottom = skyBottom,
             farMountain = farMtn,
             midMountain = midMtn,
@@ -153,6 +163,7 @@ object DayNightCalculator {
 
     private data class Palette(
         val skyTop: RgbColor,
+        val skyMid: RgbColor,
         val skyBottom: RgbColor,
         val farMtn: RgbColor,
         val midMtn: RgbColor,
