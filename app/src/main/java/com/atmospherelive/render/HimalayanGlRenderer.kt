@@ -17,9 +17,6 @@ class HimalayanGlRenderer {
     private var aspectRatio = 0.5625f
     private var viewportWidth = 0
     private var viewportHeight = 0
-    private var frameCounter = 0
-
-    private val diagRectBuffer = createFloatBuffer(FloatArray(8))
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -119,12 +116,8 @@ class HimalayanGlRenderer {
             drawCelestialDisc(state.moonX, state.moonY, 0.10f, RgbColor(0.88f, 0.92f, 1.0f))
         }
 
-        if (weather.cloudCoverage > 0.05f || DIAGNOSTIC_RENDER_TEST || FORCED_CLOUD_COVERAGE_TEST >= 0f) {
+        if (weather.cloudCoverage > 0.05f) {
             drawClouds(state, weather, elapsedSec)
-        }
-
-        if (DIAGNOSTIC_RENDER_TEST) {
-            drawDiagnosticRect(-0.5f, 0.65f, 0.35f, 0.14f, 1f, 0f, 1f) // Magenta via solidProgram
         }
 
         drawMountainLayer(farMountainBuffer, 18, state.farMountain)
@@ -145,61 +138,32 @@ class HimalayanGlRenderer {
     }
 
     private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float) {
-        frameCounter++
-        if (DIAGNOSTIC_RENDER_TEST) {
-            drawDiagnosticRect(0.5f, 0.65f, 0.30f, 0.12f, 0f, 1f, 0f) // Green via solidProgram inside drawClouds()
-            drawCloudProgramDiagnosticRect(0.0f, 0.35f, 0.35f, 0.12f) // Cyan via cloudProgram itself
-        }
         val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
         val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
         val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
+        val aspectHandle = GLES20.glGetUniformLocation(cloudProgram, "uAspect")
         val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
-        val diagHandle = GLES20.glGetUniformLocation(cloudProgram, "uDiagnosticMode")
-        val effectiveCoverage = if (FORCED_CLOUD_COVERAGE_TEST >= 0f) {
-            FORCED_CLOUD_COVERAGE_TEST
-        } else {
-            weather.cloudCoverage.coerceIn(0f, 1f)
-        }
+
+        val effectiveCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
         val effectiveTime = elapsedSec * weather.windVelocity * 0.25f
-        if (frameCounter % 120 == 1) {
-            Log.d(
-                "HimalayanGlRenderer",
-                "drawClouds: viewport=${viewportWidth}x${viewportHeight}, program=$cloudProgram, " +
-                    "locs=($posHandle,$timeHandle,$coverageHandle,$colorHandle), " +
-                    "uCoverage=$effectiveCoverage, uTime=$effectiveTime, uWind=${weather.windVelocity}"
-            )
-        }
+
         val isNight = state.starAlpha > 0.4f
         val r = if (isNight) 0.22f else 0.96f
         val g = if (isNight) 0.26f else 0.97f
         val b = if (isNight) 0.38f else 1.0f
 
         GLES20.glUseProgram(cloudProgram)
-
         discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
 
-        val diagMode = when {
-            CLOUD_DIAG_MODE in 1..5 -> CLOUD_DIAG_MODE
-            CONSTANT_CLOUD_TEST -> 2
-            CLOUD_NOISE_DEBUG -> 5
-            CLOUD_ALPHA_DEBUG -> 6
-            else -> 0
-        }
         GLES20.glUniform1f(timeHandle, effectiveTime)
         GLES20.glUniform1f(coverageHandle, effectiveCoverage)
+        GLES20.glUniform1f(aspectHandle, aspectRatio)
         GLES20.glUniform3f(colorHandle, r, g, b)
-        GLES20.glUniform1i(diagHandle, diagMode)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
-        if (frameCounter % 120 == 1) {
-            val err = GLES20.glGetError()
-            if (err != GLES20.GL_NO_ERROR) {
-                Log.e("HimalayanGlRenderer", "glError after drawClouds: $err")
-            }
-        }
     }
 
     private fun drawFogOverlay(state: DayNightState, density: Float) {
@@ -552,8 +516,8 @@ class HimalayanGlRenderer {
             varying vec2 vUv;
             uniform float uTime;
             uniform float uCoverage;
+            uniform float uAspect;
             uniform vec3 uCloudColor;
-            uniform int uDiagnosticMode;
 
             float hash(vec2 p) {
                 return fract(sin(dot(p, vec2(12.9898, 78.233))) * 437.5453);
@@ -573,47 +537,27 @@ class HimalayanGlRenderer {
             float fbm(vec2 p) {
                 float v = 0.0;
                 float a = 0.5;
+                mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
                 for (int i = 0; i < 4; i++) {
                     v += a * noise(p);
-                    p *= 2.02;
+                    p = rot * p * 2.03;
                     a *= 0.5;
                 }
-                return v;
+                return v / 0.9375;
             }
 
             void main() {
-                if (uDiagnosticMode == 1) {
-                    gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); // Mode A: Solid Red
-                    return;
-                }
-                float skyMask = smoothstep(0.32, 0.70, vUv.y);
-                if (uDiagnosticMode == 2) {
-                    gl_FragColor = vec4(1.0, 1.0, 1.0, 0.5); // Mode B: 50% White
-                    return;
-                }
-                if (uDiagnosticMode == 3) {
-                    gl_FragColor = vec4(vUv.x, vUv.y, 0.0, 1.0); // Mode C: UV RG
-                    return;
-                }
-                vec2 uv = vec2(vUv.x * 2.6 + uTime, vUv.y * 3.4);
-                float rawN = fbm(uv) / 0.9375;
-                if (uDiagnosticMode == 4) {
-                    gl_FragColor = vec4(vec3(rawN), 1.0); // Mode D: Raw FBM
-                    return;
-                }
-                float n = clamp((rawN - 0.30) / 0.40, 0.0, 1.0);
-                if (uDiagnosticMode == 5) {
-                    gl_FragColor = vec4(vec3(n), 1.0); // Mode E: Normalized FBM
-                    return;
-                }
-                float threshold = mix(0.68, 0.18, uCoverage);
-                float cloud = smoothstep(threshold, threshold + 0.22, n);
-                float alpha = clamp(cloud * skyMask * 0.88, 0.0, 0.92);
-                if (uDiagnosticMode == 6) {
-                    gl_FragColor = vec4(vec3(alpha), 1.0);
-                    return;
-                }
-                gl_FragColor = vec4(uCloudColor, alpha);
+                float skyMask = smoothstep(0.32, 0.72, vUv.y);
+                vec2 uv = vec2(vUv.x * uAspect * 4.2 + uTime, vUv.y * 4.2);
+                float baseN = clamp((fbm(uv) - 0.30) / 0.40, 0.0, 1.0);
+                float detailN = clamp((fbm(uv * 2.1 + vec2(1.7, 3.1)) - 0.30) / 0.40, 0.0, 1.0);
+                float n = mix(baseN, detailN, 0.25);
+
+                float threshold = mix(0.68, 0.20, uCoverage);
+                float cloud = smoothstep(threshold, threshold + 0.16, n);
+                float shade = clamp(0.65 + 0.35 * (baseN - detailN * 0.4), 0.75, 1.0);
+                float alpha = clamp(cloud * skyMask * 0.78, 0.0, 0.78);
+                gl_FragColor = vec4(uCloudColor * shade, alpha);
             }
         """
     }
