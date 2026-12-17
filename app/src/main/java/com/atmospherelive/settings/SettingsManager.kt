@@ -1,0 +1,65 @@
+package com.atmospherelive.settings
+
+import android.content.Context
+import com.atmospherelive.location.CoordinateValidator
+import com.atmospherelive.location.LocationData
+import com.atmospherelive.weather.WeatherCondition
+import com.atmospherelive.weather.WeatherData
+
+class SettingsManager(context: Context) {
+
+    private val prefs = context.getSharedPreferences("atmosphere_live_prefs", Context.MODE_PRIVATE)
+
+    fun saveLocation(location: LocationData) {
+        if (!CoordinateValidator.isValidCoordinates(location.latitude, location.longitude)) return
+        prefs.edit()
+            .putFloat("loc_lat", location.latitude.toFloat())
+            .putFloat("loc_lon", location.longitude.toFloat())
+            .putString("loc_tz", CoordinateValidator.normalizeTimezone(location.timezoneId))
+            .putBoolean("loc_manual", location.isManual)
+            .putLong("loc_updated_at", location.updatedAtMillis)
+            .apply()
+    }
+
+    fun getCachedLocation(): LocationData {
+        val lat = prefs.getFloat("loc_lat", LocationData.DEFAULT_LATITUDE.toFloat()).toDouble()
+        val lon = prefs.getFloat("loc_lon", LocationData.DEFAULT_LONGITUDE.toFloat()).toDouble()
+        val tz = prefs.getString("loc_tz", LocationData.DEFAULT_TIMEZONE) ?: LocationData.DEFAULT_TIMEZONE
+        val isManual = prefs.getBoolean("loc_manual", false)
+        val updatedAt = prefs.getLong("loc_updated_at", 0L)
+        return if (CoordinateValidator.isValidCoordinates(lat, lon)) {
+            LocationData(lat, lon, CoordinateValidator.normalizeTimezone(tz), isManual, updatedAt)
+        } else {
+            LocationData()
+        }
+    }
+
+    fun saveWeather(weather: WeatherData) {
+        prefs.edit()
+            .putString("weather_condition", weather.condition.name)
+            .putFloat("weather_temp_c", weather.temperatureC.toFloat())
+            .putInt("weather_humidity", weather.relativeHumidity)
+            .putFloat("weather_wind_kmh", weather.windSpeedKmh.toFloat())
+            .putInt("weather_clouds", weather.cloudCoverPercent)
+            .putFloat("weather_precip_mm", weather.precipitationMm.toFloat())
+            .putLong("weather_updated_at", weather.updatedAtMillis)
+            .apply()
+    }
+
+    fun getCachedWeather(): WeatherData {
+        val condName = prefs.getString("weather_condition", WeatherCondition.CLEAR.name)
+            ?: WeatherCondition.CLEAR.name
+        val condition = runCatching { WeatherCondition.valueOf(condName) }
+            .getOrDefault(WeatherCondition.CLEAR)
+        return WeatherData(
+            condition = condition,
+            temperatureC = prefs.getFloat("weather_temp_c", 12f).toDouble(),
+            relativeHumidity = prefs.getInt("weather_humidity", 50),
+            windSpeedKmh = prefs.getFloat("weather_wind_kmh", 5f).toDouble(),
+            cloudCoverPercent = prefs.getInt("weather_clouds", 0),
+            precipitationMm = prefs.getFloat("weather_precip_mm", 0f).toDouble(),
+            updatedAtMillis = prefs.getLong("weather_updated_at", 0L),
+            isFromCache = true
+        )
+    }
+}

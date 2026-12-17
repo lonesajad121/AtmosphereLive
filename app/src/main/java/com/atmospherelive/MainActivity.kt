@@ -1,40 +1,95 @@
 package com.atmospherelive
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.atmospherelive.databinding.ActivityMainBinding
+import com.atmospherelive.location.LocationManagerHelper
 import com.atmospherelive.render.DayNightCalculator
 import com.atmospherelive.render.RenderConfig
 import com.atmospherelive.service.AtmosphereWallpaperService
+import com.atmospherelive.settings.SettingsManager
+import com.atmospherelive.weather.WeatherRepository
+import com.atmospherelive.worker.BackgroundSyncManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var settingsManager: SettingsManager
+    private lateinit var locationHelper: LocationManagerHelper
+    private lateinit var weatherRepository: WeatherRepository
+    private val uiJob = Job()
+    private val uiScope = CoroutineScope(Dispatchers.Main + uiJob)
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        syncLocationAndWeather()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.setWallpaperButton.setOnClickListener {
-            openLiveWallpaperPicker()
-        }
+        settingsManager = SettingsManager(this)
+        locationHelper = LocationManagerHelper(this, settingsManager)
+        weatherRepository = WeatherRepository(settingsManager)
 
-        binding.settingsButton.setOnClickListener {
-            showSettingsDialog()
-        }
+        binding.setWallpaperButton.setOnClickListener { openLiveWallpaperPicker() }
+        binding.settingsButton.setOnClickListener { showSettingsDialog() }
+        binding.syncWeatherButton.setOnClickListener { requestLocationAndSync() }
+        binding.manualLocationButton.setOnClickListener { showManualLocationDialog() }
+
+        BackgroundSyncManager.schedulePeriodicSync(this)
     }
 
     override fun onResume() {
         super.onResume()
         refreshDashboard()
+    }
+
+    override fun onDestroy() {
+        uiJob.cancel()
+        super.onDestroy()
+    }
+
+    private fun requestLocationAndSync() {
+        if (!locationHelper.hasLocationPermission()) {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        } else {
+            syncLocationAndWeather()
+        }
+    }
+
+    private fun syncLocationAndWeather() {
+        binding.weatherStatusText.text = "Weather: Syncing..."
+        uiScope.launch {
+            val loc = locationHelper.detectForegroundLocation()
+            weatherRepository.refreshWeather(loc.latitude, loc.longitude)
+            refreshDashboard()
+        }
     }
 
     private fun refreshDashboard() {
@@ -61,6 +116,67 @@ class MainActivity : AppCompatActivity() {
         } else {
             "OpenGL ES 2.0 • Adaptive (${targetFps} FPS)"
         }
+
+        val weather = weatherRepository.getCachedWeather()
+        val cacheTag = if (weather.isFromCache) " (cached)" else ""
+        binding.weatherStatusText.text = String.format(
+            Locale.US,
+            "%s • %.1f°C • Wind %.0f km/h%s",
+            weather.condition.name.replace('_', ' '),
+            weather.temperatureC,
+            weather.windSpeedKmh,
+            cacheTag
+        )
+
+        val loc = settingsManager.getCachedLocation()
+        val mode = if (loc.isManual) "Manual" else "GPS/Default"
+        binding.locationStatusText.text = String.format(
+            Locale.US,
+            "%s: %.4f, %.4f (%s)",
+            mode,
+            loc.latitude,
+            loc.longitude,
+            loc.timezoneId
+        )
+    }
+
+    private fun showManualLocationDialog() {
+        val cached = settingsManager.getCachedLocation()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val latInput = EditText(this).apply {
+            hint = "Latitude (-90 to 90)"
+            setText(cached.latitude.toString())
+        }
+        val lonInput = EditText(this).apply {
+            hint = "Longitude (-180 to 180)"
+            setText(cached.longitude.toString())
+        }
+        val tzInput = EditText(this).apply {
+            hint = "Timezone (e.g. Asia/Kolkata)"
+            setText(cached.timezoneId)
+        }
+        container.addView(latInput)
+        container.addView(lonInput)
+        container.addView(tzInput)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Manual Location")
+            .setView(container)
+            .setPositiveButton("Save & Sync") { _, _ ->
+                val lat = latInput.text.toString().toDoubleOrNull()
+                val lon = lonInput.text.toString().toDoubleOrNull()
+                val tz = tzInput.text.toString()
+                if (lat == null || lon == null || locationHelper.setManualLocation(lat, lon, tz) == null) {
+                    Toast.makeText(this, "Invalid coordinates", Toast.LENGTH_SHORT).show()
+                } else {
+                    syncLocationAndWeather()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun openLiveWallpaperPicker() {
@@ -87,10 +203,17 @@ class MainActivity : AppCompatActivity() {
             .setMessage(
                 "Renderer: OpenGL ES 2.0 (EGL14)\n" +
                     "Target Frame Rate: $targetFps FPS\n" +
-                    "Battery Saver Mode: ${if (isBatterySaver) "Active" else "Off"}\n\n" +
-                    "Weather, GPS, and full customization panels will be added in upcoming phases."
+                    "Battery Saver Mode: ${if (isBatterySaver) "Active" else "Off"}\n" +
+                    "Weather Sync: WorkManager (30m non-exact)"
             )
-            .setPositiveButton("OK", null)
+            .setPositiveButton("Automatic Location (GPS)") { _, _ ->
+                locationHelper.useAutomaticLocation()
+                requestLocationAndSync()
+            }
+            .setNeutralButton("Manual Location") { _, _ ->
+                showManualLocationDialog()
+            }
+            .setNegativeButton("Close", null)
             .show()
     }
 }
