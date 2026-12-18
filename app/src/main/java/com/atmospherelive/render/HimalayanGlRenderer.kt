@@ -811,7 +811,7 @@ class HimalayanGlRenderer(private val context: Context) {
 
     private fun drawCloudBand(posHandle: Int, rawMin: Float, rawMax: Float, overcast: Float) {
         val vMin = (rawMin + (0.20f - rawMin) * overcast).coerceIn(0f, 1f)
-        val vMax = (rawMax + (0.98f - rawMax) * overcast).coerceIn(0f, 1f)
+        val vMax = (rawMax + (1.0f - rawMax) * overcast).coerceIn(0f, 1f)
         val yMin = vMin * 2f - 1f
         val yMax = vMax * 2f - 1f
         cloudBandVertices[0] = -1f; cloudBandVertices[1] = yMax
@@ -1323,7 +1323,7 @@ class HimalayanGlRenderer(private val context: Context) {
 
             void main() {
                 float vMin = mix(uVertRange.x, 0.20, uOvercast);
-                float vMax = mix(uVertRange.y, 0.98, uOvercast);
+                float vMax = mix(uVertRange.y, 1.15, uOvercast);
                 float bandIn = smoothstep(vMin, vMin + 0.14, vUv.y);
                 float bandOut = 1.0 - smoothstep(vMax - 0.14, vMax, vUv.y);
                 float bandMask = bandIn * bandOut;
