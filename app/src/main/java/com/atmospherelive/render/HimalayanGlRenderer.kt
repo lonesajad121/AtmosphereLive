@@ -22,6 +22,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var cloudProgram = 0
     private var blitProgram = 0
     private var dropletProgram = 0
+    private var trailProgram = 0
     private var cloudBaseTexId = 0
     private var cloudWispyTexId = 0
     private var fboId = 0
@@ -111,6 +112,8 @@ class HimalayanGlRenderer(private val context: Context) {
     }
     private val dropletVertices = FloatArray(maxGlassDroplets * 6 * 5)
     private val dropletBuffer = createFloatBuffer(dropletVertices)
+    private val trailVertices = FloatArray(22 * 6 * 4)
+    private val trailBuffer = createFloatBuffer(trailVertices)
 
     fun onSurfaceCreated() {
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -122,6 +125,7 @@ class HimalayanGlRenderer(private val context: Context) {
         cloudProgram = createProgram(CLOUD_VERTEX_SHADER, CLOUD_FRAGMENT_SHADER)
         blitProgram = createProgram(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
         dropletProgram = createProgram(DROPLET_VERTEX_SHADER, DROPLET_FRAGMENT_SHADER)
+        trailProgram = createProgram(TRAIL_VERTEX_SHADER, TRAIL_FRAGMENT_SHADER)
 
         // Context was created/recreated: reset FBO handles without deleting stale IDs
         fboId = 0
@@ -415,6 +419,8 @@ class HimalayanGlRenderer(private val context: Context) {
         }
         if (drawnCount == 0) return
 
+        drawDropletTrails(maxStationary, activeMoving)
+
         dropletBuffer.clear()
         dropletBuffer.put(dropletVertices, 0, drawnCount * 30)
         dropletBuffer.position(0)
@@ -447,6 +453,56 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(posHandle)
         GLES20.glDisableVertexAttribArray(localHandle)
         GLES20.glDisableVertexAttribArray(radiusHandle)
+    }
+
+    private fun drawDropletTrails(maxStationary: Int, activeMoving: Int) {
+        var trailCount = 0
+        for (i in maxStationary until maxStationary + activeMoving) {
+            if (!dropletActive[i]) continue
+            if (trailCount >= 22) break
+            val rY = dropletRadius[i]
+            val rXNear = (rY / aspectRatio.coerceAtLeast(0.25f)) * 0.24f
+            val rXFar = rXNear * 0.25f
+            val cx = dropletX[i]
+            val cy = dropletY[i] + rY * 0.6f
+            val trailLen = rY * 6.5f
+            val vIdx = trailCount * 24
+
+            trailVertices[vIdx] = cx - rXFar; trailVertices[vIdx + 1] = cy + trailLen
+            trailVertices[vIdx + 2] = -1f; trailVertices[vIdx + 3] = 1f
+            trailVertices[vIdx + 4] = cx - rXNear; trailVertices[vIdx + 5] = cy
+            trailVertices[vIdx + 6] = -1f; trailVertices[vIdx + 7] = 0f
+            trailVertices[vIdx + 8] = cx + rXFar; trailVertices[vIdx + 9] = cy + trailLen
+            trailVertices[vIdx + 10] = 1f; trailVertices[vIdx + 11] = 1f
+
+            trailVertices[vIdx + 12] = cx + rXFar; trailVertices[vIdx + 13] = cy + trailLen
+            trailVertices[vIdx + 14] = 1f; trailVertices[vIdx + 15] = 1f
+            trailVertices[vIdx + 16] = cx - rXNear; trailVertices[vIdx + 17] = cy
+            trailVertices[vIdx + 18] = -1f; trailVertices[vIdx + 19] = 0f
+            trailVertices[vIdx + 20] = cx + rXNear; trailVertices[vIdx + 21] = cy
+            trailVertices[vIdx + 22] = 1f; trailVertices[vIdx + 23] = 0f
+            trailCount++
+        }
+        if (trailCount == 0) return
+
+        trailBuffer.clear()
+        trailBuffer.put(trailVertices, 0, trailCount * 24)
+
+        GLES20.glUseProgram(trailProgram)
+        val posHandle = GLES20.glGetAttribLocation(trailProgram, "aPosition")
+        val uvHandle = GLES20.glGetAttribLocation(trailProgram, "aUv")
+
+        trailBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 16, trailBuffer)
+
+        trailBuffer.position(2)
+        GLES20.glEnableVertexAttribArray(uvHandle)
+        GLES20.glVertexAttribPointer(uvHandle, 2, GLES20.GL_FLOAT, false, 16, trailBuffer)
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, trailCount * 6)
+        GLES20.glDisableVertexAttribArray(posHandle)
+        GLES20.glDisableVertexAttribArray(uvHandle)
     }
 
     private fun writeDropletQuad(i: Int, drawnCount: Int): Int {
@@ -944,22 +1000,46 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform sampler2D uBgTex;
             uniform float uAspect;
             void main() {
-                float r2 = dot(vLocalUv, vLocalUv);
+                vec2 p = vLocalUv;
+                p.x *= mix(1.22, 0.92, p.y * 0.5 + 0.5);
+                float r2 = dot(p, p);
                 if (r2 > 1.0) discard;
 
                 float r = sqrt(r2);
-                float edge = 1.0 - smoothstep(0.88, 1.0, r);
-                vec3 n = vec3(vLocalUv.x, vLocalUv.y, sqrt(max(0.0, 1.0 - r2)));
+                float edge = 1.0 - smoothstep(0.84, 1.0, r);
+                vec3 n = vec3(p.x, p.y, sqrt(max(0.0, 1.0 - r2)));
 
-                vec2 uvOffset = vec2(n.x / uAspect, n.y) * (0.5 * vRadius * 0.65);
+                vec2 uvOffset = vec2(n.x / uAspect, n.y) * (0.5 * vRadius * 0.85);
                 vec3 refracted = texture2D(uBgTex, clamp(vScreenUv - uvOffset, 0.001, 0.999)).rgb;
 
-                float rimShade = mix(0.75, 1.0, smoothstep(-0.8, 0.6, n.y));
-                vec3 lightDir = normalize(vec3(-0.4, 0.7, 0.6));
-                float spec = pow(max(dot(n, lightDir), 0.0), 24.0) * 0.45;
+                float rimShade = mix(0.90, 1.0, smoothstep(-0.7, 0.5, n.y));
+                float fresnel = pow(r, 4.0) * 0.12;
+                vec3 lightDir = normalize(vec3(-0.35, 0.75, 0.55));
+                float spec = pow(max(dot(n, lightDir), 0.0), 32.0) * 0.18;
 
-                vec3 finalCol = clamp(refracted * rimShade + vec3(spec), 0.0, 1.0);
+                vec3 finalCol = clamp(refracted * rimShade + vec3(spec + fresnel), 0.0, 1.0);
                 gl_FragColor = vec4(finalCol, edge);
+            }
+        """
+
+        private const val TRAIL_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                vUv = aUv;
+            }
+        """
+
+        private const val TRAIL_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            void main() {
+                float across = 1.0 - smoothstep(0.3, 1.0, abs(vUv.x));
+                float along = 1.0 - smoothstep(0.0, 1.0, vUv.y);
+                float alpha = across * along * 0.16;
+                gl_FragColor = vec4(0.85, 0.92, 1.0, alpha);
             }
         """
     }
