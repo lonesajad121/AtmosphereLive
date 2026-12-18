@@ -27,6 +27,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var trailProgram = 0
     private var cloudBaseTexId = 0
     private var cloudWispyTexId = 0
+    private var cloudLutTexId = 0
     private var fboId = 0
     private var fboTexId = 0
     private var fboWidth = 0
@@ -148,15 +149,42 @@ class HimalayanGlRenderer(private val context: Context) {
         releaseCloudTextures()
         cloudBaseTexId = loadRepeatingTexture(R.drawable.cloud_base)
         cloudWispyTexId = loadRepeatingTexture(R.drawable.cloud_wispy)
+        cloudLutTexId = loadClampedLutTexture(R.drawable.cloud_lut)
     }
 
     private fun releaseCloudTextures() {
-        val ids = intArrayOf(cloudBaseTexId, cloudWispyTexId).filter { it != 0 }.toIntArray()
+        val ids = intArrayOf(cloudBaseTexId, cloudWispyTexId, cloudLutTexId).filter { it != 0 }.toIntArray()
         if (ids.isNotEmpty()) {
             GLES20.glDeleteTextures(ids.size, ids, 0)
         }
         cloudBaseTexId = 0
         cloudWispyTexId = 0
+        cloudLutTexId = 0
+    }
+
+    private fun loadClampedLutTexture(resId: Int): Int {
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val bitmap = BitmapFactory.decodeResource(context.resources, resId, options) ?: return 0
+        val maxSize = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxSize, 0)
+        if (maxSize[0] in 1 until maxOf(bitmap.width, bitmap.height)) {
+            bitmap.recycle()
+            return 0
+        }
+        val texIds = IntArray(1)
+        GLES20.glGenTextures(1, texIds, 0)
+        if (texIds[0] == 0) {
+            bitmap.recycle()
+            return 0
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texIds[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, bitmap, 0)
+        bitmap.recycle()
+        return texIds[0]
     }
 
     private fun loadRepeatingTexture(resId: Int): Int {
@@ -557,13 +585,16 @@ class HimalayanGlRenderer(private val context: Context) {
         val densityHandle = GLES20.glGetUniformLocation(cloudProgram, "uDensity")
         val softnessHandle = GLES20.glGetUniformLocation(cloudProgram, "uSoftness")
         val opacityHandle = GLES20.glGetUniformLocation(cloudProgram, "uOpacity")
+        val warpAmpHandle = GLES20.glGetUniformLocation(cloudProgram, "uWarpAmp")
         val layerTypeHandle = GLES20.glGetUniformLocation(cloudProgram, "uLayerType")
         val hiColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uHighlightColor")
         val midColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uMidtoneColor")
         val shColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uShadowColor")
         val useTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uUseTextures")
+        val useLutHandle = GLES20.glGetUniformLocation(cloudProgram, "uUseLut")
         val baseTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudBaseTex")
         val wispyTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudWispyTex")
+        val lutTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudLutTex")
 
         val effectiveCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
         val overcast = precipitationOvercastFactor(weather)
@@ -617,6 +648,13 @@ class HimalayanGlRenderer(private val context: Context) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudWispyTexId)
             GLES20.glUniform1i(wispyTexHandle, 1)
         }
+        val useLut = cloudLutTexId != 0 && !isNight && overcast < 0.1f
+        GLES20.glUniform1i(useLutHandle, if (useLut) 1 else 0)
+        if (useLut) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudLutTexId)
+            GLES20.glUniform1i(lutTexHandle, 2)
+        }
 
         GLES20.glEnableVertexAttribArray(posHandle)
 
@@ -635,6 +673,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(densityHandle, 0.45f)
         GLES20.glUniform1f(softnessHandle, 0.25f)
         GLES20.glUniform1f(opacityHandle, 0.42f)
+        GLES20.glUniform1f(warpAmpHandle, 0.0f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.008f * windScale)
         drawCloudBand(posHandle, 0.68f, 0.92f, overcast)
 
@@ -646,6 +685,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(densityHandle, 0.58f)
         GLES20.glUniform1f(softnessHandle, 0.28f)
         GLES20.glUniform1f(opacityHandle, 0.85f)
+        GLES20.glUniform1f(warpAmpHandle, 0.06f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.015f * windScale)
         drawCloudBand(posHandle, 0.25f, 0.65f, overcast)
 
@@ -657,6 +697,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(densityHandle, 0.68f)
         GLES20.glUniform1f(softnessHandle, 0.22f)
         GLES20.glUniform1f(opacityHandle, 1.0f)
+        GLES20.glUniform1f(warpAmpHandle, 0.08f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.024f * windScale)
         drawCloudBand(posHandle, 0.0f, 0.58f, overcast)
 
@@ -1102,13 +1143,16 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform float uDensity;
             uniform float uSoftness;
             uniform float uOpacity;
+            uniform float uWarpAmp;
             uniform int uLayerType;
             uniform vec3 uHighlightColor;
             uniform vec3 uMidtoneColor;
             uniform vec3 uShadowColor;
             uniform int uUseTextures;
+            uniform int uUseLut;
             uniform sampler2D uCloudBaseTex;
             uniform sampler2D uCloudWispyTex;
+            uniform sampler2D uCloudLutTex;
 
             float hash(vec2 p) {
                 return fract(sin(dot(p, vec2(12.9898, 78.233))) * 437.5453);
@@ -1155,8 +1199,8 @@ class HimalayanGlRenderer(private val context: Context) {
                         gl_FragColor = vec4(mix(uMidtoneColor, uHighlightColor, 0.7), alpha);
                         return;
                     }
-                    float wispyTex = texture2D(uCloudWispyTex, uv * 1.45 + vec2(0.23, 0.47)).r;
-                    vec2 warp = vec2(wispyTex - 0.5, (wispyTex - 0.5) * 0.5) * 0.08;
+                    float wispyTex = texture2D(uCloudWispyTex, uv * 1.45 + vec2(uTime * 0.35 + 0.23, 0.47)).r;
+                    vec2 warp = vec2(wispyTex - 0.5, (wispyTex - 0.5) * 0.5) * uWarpAmp;
                     float base1 = texture2D(uCloudBaseTex, uv + warp).r;
                     float base2 = texture2D(uCloudBaseTex, uv * 2.13 + vec2(0.37, 0.71)).r;
                     float baseTex = mix(base1, base2, 0.35);
@@ -1169,9 +1213,16 @@ class HimalayanGlRenderer(private val context: Context) {
                     float threshold = mix(0.68, 0.16, clamp(effDensity, 0.0, 1.0));
                     float cloud = smoothstep(threshold, threshold + uSoftness, eroded);
 
-                    float lightFactor = clamp((baseTex - baseSun) * 2.2 + 0.55, 0.0, 1.0);
-                    vec3 col = mix(uShadowColor, uMidtoneColor, smoothstep(0.0, 0.55, lightFactor));
-                    col = mix(col, uHighlightColor, smoothstep(0.50, 1.0, lightFactor));
+                    float sunGrad = clamp((baseTex - baseSun) * 2.0 + 0.5, 0.0, 1.0);
+                    float thickness = smoothstep(0.2, 0.85, baseTex);
+                    float lightFactor = clamp(sunGrad * (1.0 - 0.25 * thickness) + 0.15, 0.0, 1.0);
+                    vec3 col;
+                    if (uUseLut == 1) {
+                        col = texture2D(uCloudLutTex, vec2(clamp(lightFactor, 0.002, 0.998), 0.5)).rgb;
+                    } else {
+                        col = mix(uShadowColor, uMidtoneColor, smoothstep(0.0, 0.55, lightFactor));
+                        col = mix(col, uHighlightColor, smoothstep(0.50, 1.0, lightFactor));
+                    }
 
                     float alpha = cloud * bandMask * mix(uOpacity, 0.95, uOvercast);
                     gl_FragColor = vec4(col, alpha);
