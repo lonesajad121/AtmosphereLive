@@ -264,4 +264,18 @@ class CelestialVisibilityTest {
         assertEquals(0.60f, partly.cloudCoverage, 0.001f)
         assertEquals(0.60f, cloudy.cloudCoverage, 0.001f)
     }
+
+    @Test
+    fun cloudPalettesDifferAcrossDawnSunriseSunsetTwilightNightAndDay() {
+        val dawn = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.DAWN)
+        val sunrise = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.SUNRISE)
+        val sunset = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.SUNSET)
+        val twilight = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.TWILIGHT)
+        val night = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.NIGHT)
+        val day = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.DAY)
+
+        assertTrue(sunrise.hiR > twilight.hiR && twilight.hiR > night.hiR)
+        assertTrue(day.hiB > sunset.hiB)
+        assertTrue(dawn.shB > dawn.shG)
+    }
 }

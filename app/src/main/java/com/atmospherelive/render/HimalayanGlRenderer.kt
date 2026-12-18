@@ -668,6 +668,8 @@ class HimalayanGlRenderer(private val context: Context) {
         val hiColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uHighlightColor")
         val midColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uMidtoneColor")
         val shColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uShadowColor")
+        val sunDirHandle = GLES20.glGetUniformLocation(cloudProgram, "uSunDir")
+        val skyAmbientHandle = GLES20.glGetUniformLocation(cloudProgram, "uSkyAmbient")
         val useTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uUseTextures")
         val useLutHandle = GLES20.glGetUniformLocation(cloudProgram, "uUseLut")
         val baseTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudBaseTex")
@@ -698,16 +700,10 @@ class HimalayanGlRenderer(private val context: Context) {
                 state.phase == DayPhase.SUNSET ||
                 state.phase == DayPhase.TWILIGHT
             )
-        val twilightDim = if (state.phase == DayPhase.TWILIGHT) 0.65f else 1.0f
-        val dayHiR = (if (isWarmSun) 1.000f else 0.976f) * twilightDim
-        val dayHiG = (if (isWarmSun) 0.886f else 0.984f) * twilightDim
-        val dayHiB = (if (isWarmSun) 0.722f else 0.996f) * twilightDim
-        val dayMidR = (if (isWarmSun) 0.902f else 0.851f) * twilightDim
-        val dayMidG = (if (isWarmSun) 0.702f else 0.890f) * twilightDim
-        val dayMidB = (if (isWarmSun) 0.604f else 0.941f) * twilightDim
-        val dayShR = (if (isWarmSun) 0.478f else 0.580f) * twilightDim
-        val dayShG = (if (isWarmSun) 0.416f else 0.678f) * twilightDim
-        val dayShB = (if (isWarmSun) 0.525f else 0.788f) * twilightDim
+        val palette = cloudPaletteForPhase(state.phase)
+        val dayHiR = palette.hiR; val dayHiG = palette.hiG; val dayHiB = palette.hiB
+        val dayMidR = palette.midR; val dayMidG = palette.midG; val dayMidB = palette.midB
+        val dayShR = palette.shR; val dayShG = palette.shG; val dayShB = palette.shB
 
         val nightHiR = 0.34f; val nightHiG = 0.39f; val nightHiB = 0.52f
         val nightMidR = 0.24f; val nightMidG = 0.28f; val nightMidB = 0.39f
@@ -768,6 +764,11 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform3f(hiColorHandle, hiR, hiG, hiB)
         GLES20.glUniform3f(midColorHandle, midR, midG, midB)
         GLES20.glUniform3f(shColorHandle, shR, shG, shB)
+        val rawSunX = if (state.sunVisible) state.sunX else 0.3f
+        val rawSunY = if (state.sunVisible) state.sunY.coerceAtLeast(0.15f) else 0.85f
+        val sunLen = sqrt(rawSunX * rawSunX + rawSunY * rawSunY).coerceAtLeast(0.001f)
+        GLES20.glUniform2f(sunDirHandle, rawSunX / sunLen, rawSunY / sunLen)
+        GLES20.glUniform3f(skyAmbientHandle, state.skyMid.r, state.skyMid.g, state.skyMid.b)
 
         // Layer 1: high_cirrus
         GLES20.glUniform1i(layerTypeHandle, 0)
@@ -1160,6 +1161,21 @@ class HimalayanGlRenderer(private val context: Context) {
             }
         }
 
+        internal data class CloudPalette(
+            val hiR: Float, val hiG: Float, val hiB: Float,
+            val midR: Float, val midG: Float, val midB: Float,
+            val shR: Float, val shG: Float, val shB: Float
+        )
+
+        internal fun cloudPaletteForPhase(phase: DayPhase): CloudPalette = when (phase) {
+            DayPhase.DAWN -> CloudPalette(1.000f, 0.831f, 0.722f, 0.780f, 0.576f, 0.588f, 0.369f, 0.329f, 0.459f)
+            DayPhase.SUNRISE -> CloudPalette(1.000f, 0.886f, 0.722f, 0.902f, 0.702f, 0.604f, 0.478f, 0.416f, 0.525f)
+            DayPhase.SUNSET -> CloudPalette(1.000f, 0.788f, 0.600f, 0.859f, 0.549f, 0.478f, 0.412f, 0.325f, 0.451f)
+            DayPhase.TWILIGHT -> CloudPalette(0.651f, 0.525f, 0.510f, 0.471f, 0.400f, 0.459f, 0.263f, 0.255f, 0.341f)
+            DayPhase.NIGHT -> CloudPalette(0.341f, 0.388f, 0.522f, 0.239f, 0.278f, 0.388f, 0.149f, 0.180f, 0.259f)
+            else -> CloudPalette(0.976f, 0.984f, 0.996f, 0.851f, 0.890f, 0.941f, 0.580f, 0.678f, 0.788f)
+        }
+
         internal fun windDirectionToHorizontalComponent(windDirectionDeg: Int?): Float {
             if (windDirectionDeg == null || windDirectionDeg < 0 || windDirectionDeg > 360) return 1f
             return (-kotlin.math.sin(Math.toRadians(windDirectionDeg.toDouble()))).toFloat()
@@ -1265,6 +1281,8 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform vec3 uHighlightColor;
             uniform vec3 uMidtoneColor;
             uniform vec3 uShadowColor;
+            uniform vec2 uSunDir;
+            uniform vec3 uSkyAmbient;
             uniform int uUseTextures;
             uniform int uUseLut;
             uniform sampler2D uCloudBaseTex;
@@ -1322,8 +1340,7 @@ class HimalayanGlRenderer(private val context: Context) {
                     float base2 = texture2D(uCloudBaseTex, uv * 2.13 + vec2(0.37, 0.71)).r;
                     float baseTex = mix(base1, base2, 0.35);
 
-                    vec2 sunDir = normalize(vec2(0.3, 0.85));
-                    float baseSun = texture2D(uCloudBaseTex, uv + warp + sunDir * 0.045).r;
+                    float baseSun = texture2D(uCloudBaseTex, uv + warp + uSunDir * 0.045).r;
 
                     float eroded = baseTex - (1.0 - wispyTex) * 0.14;
                     float effDensity = mix(uDensity * uCoverage, 0.92, uOvercast);
@@ -1340,6 +1357,7 @@ class HimalayanGlRenderer(private val context: Context) {
                         col = mix(uShadowColor, uMidtoneColor, smoothstep(0.0, 0.55, lightFactor));
                         col = mix(col, uHighlightColor, smoothstep(0.50, 1.0, lightFactor));
                     }
+                    col = mix(col, uSkyAmbient, (1.0 - lightFactor) * 0.15);
 
                     float alpha = cloud * bandMask * mix(uOpacity, 0.95, uOvercast);
                     gl_FragColor = vec4(col, alpha);
