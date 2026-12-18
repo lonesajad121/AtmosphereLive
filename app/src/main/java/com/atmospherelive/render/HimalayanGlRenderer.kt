@@ -465,7 +465,8 @@ class HimalayanGlRenderer(private val context: Context) {
             val rXFar = rXNear * 0.25f
             val cx = dropletX[i]
             val cy = dropletY[i] + rY * 0.6f
-            val trailLen = rY * 6.5f
+            val speedFactor = ((dropletSpeed[i] - 0.0018f) / 0.0035f).coerceIn(0f, 1f)
+            val trailLen = rY * (1.8f + speedFactor * 1.8f)
             val vIdx = trailCount * 24
 
             trailVertices[vIdx] = cx - rXFar; trailVertices[vIdx + 1] = cy + trailLen
@@ -1001,23 +1002,23 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform float uAspect;
             void main() {
                 vec2 p = vLocalUv;
-                p.x *= mix(1.22, 0.92, p.y * 0.5 + 0.5);
+                p.x *= mix(0.92, 1.24, p.y * 0.5 + 0.5);
                 float r2 = dot(p, p);
                 if (r2 > 1.0) discard;
 
                 float r = sqrt(r2);
-                float edge = 1.0 - smoothstep(0.84, 1.0, r);
+                float edge = 1.0 - smoothstep(0.86, 1.0, r);
                 vec3 n = vec3(p.x, p.y, sqrt(max(0.0, 1.0 - r2)));
 
-                vec2 uvOffset = vec2(n.x / uAspect, n.y) * (0.5 * vRadius * 0.85);
+                vec2 uvOffset = vec2(n.x / uAspect, n.y) * (0.5 * vRadius * 1.20);
                 vec3 refracted = texture2D(uBgTex, clamp(vScreenUv - uvOffset, 0.001, 0.999)).rgb;
 
-                float rimShade = mix(0.90, 1.0, smoothstep(-0.7, 0.5, n.y));
-                float fresnel = pow(r, 4.0) * 0.12;
+                float rimShade = mix(0.88, 1.03, smoothstep(-0.7, 0.5, n.y));
+                float bottomCaustic = smoothstep(0.25, 0.9, -n.y) * smoothstep(0.45, 0.9, r) * 0.14;
                 vec3 lightDir = normalize(vec3(-0.35, 0.75, 0.55));
-                float spec = pow(max(dot(n, lightDir), 0.0), 32.0) * 0.18;
+                float spec = pow(max(dot(n, lightDir), 0.0), 40.0) * 0.14;
 
-                vec3 finalCol = clamp(refracted * rimShade + vec3(spec + fresnel), 0.0, 1.0);
+                vec3 finalCol = clamp(refracted * (rimShade + bottomCaustic) + vec3(spec), 0.0, 1.0);
                 gl_FragColor = vec4(finalCol, edge);
             }
         """
@@ -1037,8 +1038,8 @@ class HimalayanGlRenderer(private val context: Context) {
             varying vec2 vUv;
             void main() {
                 float across = 1.0 - smoothstep(0.3, 1.0, abs(vUv.x));
-                float along = 1.0 - smoothstep(0.0, 1.0, vUv.y);
-                float alpha = across * along * 0.16;
+                float along = 1.0 - smoothstep(0.0, 0.85, vUv.y);
+                float alpha = across * along * 0.12;
                 gl_FragColor = vec4(0.85, 0.92, 1.0, alpha);
             }
         """
