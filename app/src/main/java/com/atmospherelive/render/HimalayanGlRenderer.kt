@@ -19,6 +19,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var skyProgram = 0
     private var solidProgram = 0
     private var discProgram = 0
+    private var moonProgram = 0
     private var cloudProgram = 0
     private var blitProgram = 0
     private var dropletProgram = 0
@@ -122,6 +123,7 @@ class HimalayanGlRenderer(private val context: Context) {
         skyProgram = createProgram(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER)
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
+        moonProgram = createProgram(DISC_VERTEX_SHADER, MOON_FRAGMENT_SHADER)
         cloudProgram = createProgram(CLOUD_VERTEX_SHADER, CLOUD_FRAGMENT_SHADER)
         blitProgram = createProgram(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
         dropletProgram = createProgram(DROPLET_VERTEX_SHADER, DROPLET_FRAGMENT_SHADER)
@@ -317,7 +319,7 @@ class HimalayanGlRenderer(private val context: Context) {
         }
 
         if (shouldShowMoon(state, weather)) {
-            drawCelestialDisc(state.moonX, state.moonY, 0.10f, RgbColor(0.88f, 0.92f, 1.0f))
+            drawMoonDisc(state.moonX, state.moonY, 0.10f, state.moonIllumination, state.moonIsWaxing)
         }
 
         if (weather.cloudCoverage > 0.05f) {
@@ -578,6 +580,37 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(posHandle)
     }
 
+    private fun drawMoonDisc(cx: Float, cy: Float, radius: Float, illumination: Float, isWaxing: Boolean) {
+        val rx = radius / aspectRatio.coerceAtLeast(0.25f)
+        val ry = radius
+        discVertices[0] = cx - rx; discVertices[1] = cy + ry
+        discVertices[2] = cx - rx; discVertices[3] = cy - ry
+        discVertices[4] = cx + rx; discVertices[5] = cy + ry
+        discVertices[6] = cx + rx; discVertices[7] = cy - ry
+        discBuffer.clear()
+        discBuffer.put(discVertices)
+        discBuffer.position(0)
+
+        GLES20.glUseProgram(moonProgram)
+        val posHandle = GLES20.glGetAttribLocation(moonProgram, "aPosition")
+        val centerHandle = GLES20.glGetUniformLocation(moonProgram, "uCenter")
+        val radiusHandle = GLES20.glGetUniformLocation(moonProgram, "uRadius")
+        val aspectHandle = GLES20.glGetUniformLocation(moonProgram, "uAspect")
+        val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
+        val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
+
+        discBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+        GLES20.glUniform2f(centerHandle, cx, cy)
+        GLES20.glUniform1f(radiusHandle, radius)
+        GLES20.glUniform1f(aspectHandle, aspectRatio)
+        GLES20.glUniform1f(illumHandle, illumination.coerceIn(0f, 1f))
+        GLES20.glUniform1f(waxingHandle, if (isWaxing) 1.0f else -1.0f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
     private fun drawFogOverlay(state: DayNightState, density: Float) {
         GLES20.glUseProgram(solidProgram)
         val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
@@ -591,6 +624,37 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
         GLES20.glUniform4f(colorHandle, r, g, b, density.coerceIn(0f, 0.70f))
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
+    private fun drawMoonDisc(cx: Float, cy: Float, radius: Float, illumination: Float, isWaxing: Boolean) {
+        val rx = radius / aspectRatio.coerceAtLeast(0.25f)
+        val ry = radius
+        discVertices[0] = cx - rx; discVertices[1] = cy + ry
+        discVertices[2] = cx - rx; discVertices[3] = cy - ry
+        discVertices[4] = cx + rx; discVertices[5] = cy + ry
+        discVertices[6] = cx + rx; discVertices[7] = cy - ry
+        discBuffer.clear()
+        discBuffer.put(discVertices)
+        discBuffer.position(0)
+
+        GLES20.glUseProgram(moonProgram)
+        val posHandle = GLES20.glGetAttribLocation(moonProgram, "aPosition")
+        val centerHandle = GLES20.glGetUniformLocation(moonProgram, "uCenter")
+        val radiusHandle = GLES20.glGetUniformLocation(moonProgram, "uRadius")
+        val aspectHandle = GLES20.glGetUniformLocation(moonProgram, "uAspect")
+        val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
+        val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
+
+        discBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+        GLES20.glUniform2f(centerHandle, cx, cy)
+        GLES20.glUniform1f(radiusHandle, radius)
+        GLES20.glUniform1f(aspectHandle, aspectRatio)
+        GLES20.glUniform1f(illumHandle, illumination.coerceIn(0f, 1f))
+        GLES20.glUniform1f(waxingHandle, if (isWaxing) 1.0f else -1.0f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
@@ -750,6 +814,37 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(aspectHandle, aspectRatio)
         GLES20.glUniform3f(colorHandle, color.r, color.g, color.b)
 
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
+    private fun drawMoonDisc(cx: Float, cy: Float, radius: Float, illumination: Float, isWaxing: Boolean) {
+        val rx = radius / aspectRatio.coerceAtLeast(0.25f)
+        val ry = radius
+        discVertices[0] = cx - rx; discVertices[1] = cy + ry
+        discVertices[2] = cx - rx; discVertices[3] = cy - ry
+        discVertices[4] = cx + rx; discVertices[5] = cy + ry
+        discVertices[6] = cx + rx; discVertices[7] = cy - ry
+        discBuffer.clear()
+        discBuffer.put(discVertices)
+        discBuffer.position(0)
+
+        GLES20.glUseProgram(moonProgram)
+        val posHandle = GLES20.glGetAttribLocation(moonProgram, "aPosition")
+        val centerHandle = GLES20.glGetUniformLocation(moonProgram, "uCenter")
+        val radiusHandle = GLES20.glGetUniformLocation(moonProgram, "uRadius")
+        val aspectHandle = GLES20.glGetUniformLocation(moonProgram, "uAspect")
+        val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
+        val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
+
+        discBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+        GLES20.glUniform2f(centerHandle, cx, cy)
+        GLES20.glUniform1f(radiusHandle, radius)
+        GLES20.glUniform1f(aspectHandle, aspectRatio)
+        GLES20.glUniform1f(illumHandle, illumination.coerceIn(0f, 1f))
+        GLES20.glUniform1f(waxingHandle, if (isWaxing) 1.0f else -1.0f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
@@ -1085,6 +1180,32 @@ class HimalayanGlRenderer(private val context: Context) {
                 float along = 1.0 - smoothstep(0.0, 0.85, vUv.y);
                 float alpha = across * along * 0.12;
                 gl_FragColor = vec4(0.85, 0.92, 1.0, alpha);
+            }
+        """
+
+        private const val MOON_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vScreenPos;
+            uniform vec2 uCenter;
+            uniform float uRadius;
+            uniform float uAspect;
+            uniform float uIllumination;
+            uniform float uWaxing;
+            void main() {
+                vec2 p = vec2((vScreenPos.x - uCenter.x) * uAspect, vScreenPos.y - uCenter.y) / max(uRadius, 0.0001);
+                float r2 = dot(p, p);
+                if (r2 > 1.0) discard;
+                float r = sqrt(r2);
+                float edge = 1.0 - smoothstep(0.88, 1.0, r);
+                float z = sqrt(max(0.0, 1.0 - r2));
+                float k = clamp(uIllumination, 0.0, 1.0);
+                float cosPhase = 1.0 - 2.0 * k;
+                float sinPhase = sqrt(max(0.0, 1.0 - cosPhase * cosPhase)) * uWaxing;
+                float sunDot = p.x * sinPhase + z * cosPhase;
+                float lit = smoothstep(-0.08, 0.12, sunDot);
+                vec3 moonCol = mix(vec3(0.10, 0.12, 0.18), vec3(0.90, 0.93, 1.0), lit);
+                float alpha = edge * mix(0.35, 1.0, lit);
+                gl_FragColor = vec4(moonCol, alpha);
             }
         """
     }

@@ -35,7 +35,10 @@ data class DayNightState(
     val moonVisible: Boolean,
     val moonX: Float,
     val moonY: Float,
-    val starAlpha: Float  // 0f..1f
+    val starAlpha: Float,  // 0f..1f
+    val moonIllumination: Float = 1f,
+    val moonIsWaxing: Boolean = true,
+    val moonAltitudeDeg: Float = 0f
 )
 
 object DayNightCalculator {
@@ -102,10 +105,7 @@ object DayNightCalculator {
         val sunX = (dayProgress * 1.5f - 0.75f).coerceIn(-0.85f, 0.85f)
         val sunY = (-0.05f + (sunAltDeg.toFloat() / 65f) * 0.72f).coerceIn(-0.15f, 0.75f)
 
-        // Lunar altitude/moonrise is not yet implemented; keep existing fallback separate from solar phase.
-        val moonVisible = !sunVisible
-        val moonX = -sunX * 0.7f
-        val moonY = 0.45f
+        val lunar = LunarCalculator.calculate(latitude, longitude, timeMillis)
 
         val starAlpha = when {
             sunAltDeg <= -6.0 -> 1.0f
@@ -124,10 +124,13 @@ object DayNightCalculator {
             sunVisible = sunVisible,
             sunX = sunX,
             sunY = sunY,
-            moonVisible = moonVisible,
-            moonX = moonX,
-            moonY = moonY,
-            starAlpha = starAlpha
+            moonVisible = lunar.moonVisible,
+            moonX = lunar.moonX,
+            moonY = lunar.moonY,
+            starAlpha = starAlpha,
+            moonIllumination = lunar.illuminationFraction,
+            moonIsWaxing = lunar.isWaxing,
+            moonAltitudeDeg = lunar.topocentricAltDeg.toFloat()
         )
     }
 
@@ -170,10 +173,13 @@ object DayNightCalculator {
             sunVisible = sunVisible,
             sunX = sunX,
             sunY = sunY,
-            moonVisible = moonVisible,
-            moonX = moonX,
-            moonY = moonY,
-            starAlpha = starAlpha
+            moonVisible = lunar.moonVisible,
+            moonX = lunar.moonX,
+            moonY = lunar.moonY,
+            starAlpha = starAlpha,
+            moonIllumination = lunar.illuminationFraction,
+            moonIsWaxing = lunar.isWaxing,
+            moonAltitudeDeg = lunar.topocentricAltDeg.toFloat()
         )
     }
 
