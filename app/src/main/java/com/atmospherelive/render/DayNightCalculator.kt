@@ -173,13 +173,10 @@ object DayNightCalculator {
             sunVisible = sunVisible,
             sunX = sunX,
             sunY = sunY,
-            moonVisible = lunar.moonVisible,
-            moonX = lunar.moonX,
-            moonY = lunar.moonY,
-            starAlpha = starAlpha,
-            moonIllumination = lunar.illuminationFraction,
-            moonIsWaxing = lunar.isWaxing,
-            moonAltitudeDeg = lunar.topocentricAltDeg.toFloat()
+            moonVisible = moonVisible,
+            moonX = moonX,
+            moonY = moonY,
+            starAlpha = starAlpha
         )
     }
 

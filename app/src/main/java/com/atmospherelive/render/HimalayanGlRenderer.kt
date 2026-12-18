@@ -64,6 +64,8 @@ class HimalayanGlRenderer(private val context: Context) {
         if (i % 2 == 0) Random.nextFloat() * 1.9f - 0.95f else Random.nextFloat() * 0.85f + 0.05f
     }
     private val starBuffer = createFloatBuffer(starCoords)
+    private val moonVertices = FloatArray(8)
+    private val moonBuffer = createFloatBuffer(moonVertices)
     private val discBuffer = createFloatBuffer(
         floatArrayOf(
             -1f, 1f,
@@ -583,13 +585,13 @@ class HimalayanGlRenderer(private val context: Context) {
     private fun drawMoonDisc(cx: Float, cy: Float, radius: Float, illumination: Float, isWaxing: Boolean) {
         val rx = radius / aspectRatio.coerceAtLeast(0.25f)
         val ry = radius
-        discVertices[0] = cx - rx; discVertices[1] = cy + ry
-        discVertices[2] = cx - rx; discVertices[3] = cy - ry
-        discVertices[4] = cx + rx; discVertices[5] = cy + ry
-        discVertices[6] = cx + rx; discVertices[7] = cy - ry
-        discBuffer.clear()
-        discBuffer.put(discVertices)
-        discBuffer.position(0)
+        moonVertices[0] = cx - rx; moonVertices[1] = cy + ry
+        moonVertices[2] = cx - rx; moonVertices[3] = cy - ry
+        moonVertices[4] = cx + rx; moonVertices[5] = cy + ry
+        moonVertices[6] = cx + rx; moonVertices[7] = cy - ry
+        moonBuffer.clear()
+        moonBuffer.put(moonVertices)
+        moonBuffer.position(0)
 
         GLES20.glUseProgram(moonProgram)
         val posHandle = GLES20.glGetAttribLocation(moonProgram, "aPosition")
@@ -599,9 +601,9 @@ class HimalayanGlRenderer(private val context: Context) {
         val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
         val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
 
-        discBuffer.position(0)
+        moonBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, moonBuffer)
         GLES20.glUniform2f(centerHandle, cx, cy)
         GLES20.glUniform1f(radiusHandle, radius)
         GLES20.glUniform1f(aspectHandle, aspectRatio)
@@ -624,37 +626,6 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
         GLES20.glUniform4f(colorHandle, r, g, b, density.coerceIn(0f, 0.70f))
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(posHandle)
-    }
-
-    private fun drawMoonDisc(cx: Float, cy: Float, radius: Float, illumination: Float, isWaxing: Boolean) {
-        val rx = radius / aspectRatio.coerceAtLeast(0.25f)
-        val ry = radius
-        discVertices[0] = cx - rx; discVertices[1] = cy + ry
-        discVertices[2] = cx - rx; discVertices[3] = cy - ry
-        discVertices[4] = cx + rx; discVertices[5] = cy + ry
-        discVertices[6] = cx + rx; discVertices[7] = cy - ry
-        discBuffer.clear()
-        discBuffer.put(discVertices)
-        discBuffer.position(0)
-
-        GLES20.glUseProgram(moonProgram)
-        val posHandle = GLES20.glGetAttribLocation(moonProgram, "aPosition")
-        val centerHandle = GLES20.glGetUniformLocation(moonProgram, "uCenter")
-        val radiusHandle = GLES20.glGetUniformLocation(moonProgram, "uRadius")
-        val aspectHandle = GLES20.glGetUniformLocation(moonProgram, "uAspect")
-        val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
-        val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
-
-        discBuffer.position(0)
-        GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
-        GLES20.glUniform2f(centerHandle, cx, cy)
-        GLES20.glUniform1f(radiusHandle, radius)
-        GLES20.glUniform1f(aspectHandle, aspectRatio)
-        GLES20.glUniform1f(illumHandle, illumination.coerceIn(0f, 1f))
-        GLES20.glUniform1f(waxingHandle, if (isWaxing) 1.0f else -1.0f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
@@ -814,37 +785,6 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(aspectHandle, aspectRatio)
         GLES20.glUniform3f(colorHandle, color.r, color.g, color.b)
 
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        GLES20.glDisableVertexAttribArray(posHandle)
-    }
-
-    private fun drawMoonDisc(cx: Float, cy: Float, radius: Float, illumination: Float, isWaxing: Boolean) {
-        val rx = radius / aspectRatio.coerceAtLeast(0.25f)
-        val ry = radius
-        discVertices[0] = cx - rx; discVertices[1] = cy + ry
-        discVertices[2] = cx - rx; discVertices[3] = cy - ry
-        discVertices[4] = cx + rx; discVertices[5] = cy + ry
-        discVertices[6] = cx + rx; discVertices[7] = cy - ry
-        discBuffer.clear()
-        discBuffer.put(discVertices)
-        discBuffer.position(0)
-
-        GLES20.glUseProgram(moonProgram)
-        val posHandle = GLES20.glGetAttribLocation(moonProgram, "aPosition")
-        val centerHandle = GLES20.glGetUniformLocation(moonProgram, "uCenter")
-        val radiusHandle = GLES20.glGetUniformLocation(moonProgram, "uRadius")
-        val aspectHandle = GLES20.glGetUniformLocation(moonProgram, "uAspect")
-        val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
-        val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
-
-        discBuffer.position(0)
-        GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
-        GLES20.glUniform2f(centerHandle, cx, cy)
-        GLES20.glUniform1f(radiusHandle, radius)
-        GLES20.glUniform1f(aspectHandle, aspectRatio)
-        GLES20.glUniform1f(illumHandle, illumination.coerceIn(0f, 1f))
-        GLES20.glUniform1f(waxingHandle, if (isWaxing) 1.0f else -1.0f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
