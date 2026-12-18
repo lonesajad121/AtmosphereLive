@@ -278,4 +278,12 @@ class CelestialVisibilityTest {
         assertTrue(day.hiB > sunset.hiB)
         assertTrue(dawn.shB > dawn.shG)
     }
+
+    @Test
+    fun denseCloudyFillsSkyWhilePartlyCloudyStaysLight() {
+        val partly = WeatherRenderState(effectType = WeatherEffectType.CLOUDY, cloudCoverage = 0.45f)
+        val denseCloudy = WeatherRenderState(effectType = WeatherEffectType.CLOUDY, cloudCoverage = 0.85f)
+        assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(partly), 0.001f)
+        assertTrue(HimalayanGlRenderer.precipitationOvercastFactor(denseCloudy) > 0.5f)
+    }
 }

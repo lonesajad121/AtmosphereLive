@@ -1156,7 +1156,12 @@ class HimalayanGlRenderer(private val context: Context) {
         internal fun precipitationOvercastFactor(weather: WeatherRenderState): Float {
             return when (weather.effectType) {
                 WeatherEffectType.THUNDERSTORM -> 1.0f
-                WeatherEffectType.RAIN -> (0.55f + weather.rainIntensity * 0.40f).coerceIn(0.65f, 0.95f)
+                WeatherEffectType.RAIN -> (0.65f + weather.rainIntensity * 0.30f).coerceIn(0.65f, 0.95f)
+                WeatherEffectType.CLOUDY -> if (weather.cloudCoverage >= 0.60f) {
+                    ((weather.cloudCoverage - 0.60f) / 0.40f * 0.55f + 0.35f).coerceIn(0.35f, 0.90f)
+                } else {
+                    0f
+                }
                 else -> 0f
             }
         }
