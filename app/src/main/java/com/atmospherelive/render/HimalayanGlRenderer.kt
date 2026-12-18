@@ -709,12 +709,12 @@ class HimalayanGlRenderer(private val context: Context) {
         val nightMidR = 0.24f; val nightMidG = 0.28f; val nightMidB = 0.39f
         val nightShR = 0.15f; val nightShG = 0.18f; val nightShB = 0.26f
 
-        val rainHiR = if (isNight) 0.18f else 0.52f
-        val rainHiG = if (isNight) 0.21f else 0.57f
-        val rainHiB = if (isNight) 0.28f else 0.64f
-        val rainShR = if (isNight) 0.10f else 0.32f
-        val rainShG = if (isNight) 0.12f else 0.36f
-        val rainShB = if (isNight) 0.17f else 0.43f
+        val rainHiR = if (isNight) 0.22f else 0.72f
+        val rainHiG = if (isNight) 0.26f else 0.77f
+        val rainHiB = if (isNight) 0.35f else 0.85f
+        val rainShR = if (isNight) 0.07f else 0.12f
+        val rainShG = if (isNight) 0.09f else 0.15f
+        val rainShB = if (isNight) 0.14f else 0.23f
 
         val baseHiR = if (isNight) nightHiR else dayHiR
         val baseHiG = if (isNight) nightHiG else dayHiG
@@ -1347,9 +1347,10 @@ class HimalayanGlRenderer(private val context: Context) {
                     float threshold = mix(0.68, 0.16, clamp(effDensity, 0.0, 1.0));
                     float cloud = smoothstep(threshold, threshold + uSoftness, eroded);
 
-                    float sunGrad = clamp((baseTex - baseSun) * 2.0 + 0.5, 0.0, 1.0);
+                    float sunGrad = clamp((baseTex - baseSun) * 2.4 + 0.5, 0.0, 1.0);
                     float thickness = smoothstep(0.2, 0.85, baseTex);
-                    float lightFactor = clamp(sunGrad * (1.0 - 0.25 * thickness) + 0.15, 0.0, 1.0);
+                    float lightFactor = clamp(sunGrad * (1.0 - 0.30 * thickness) + 0.12, 0.0, 1.0);
+                    lightFactor = mix(lightFactor, smoothstep(0.22, 0.78, eroded), uOvercast * 0.65);
                     vec3 col;
                     if (uUseLut == 1) {
                         col = texture2D(uCloudLutTex, vec2(clamp(lightFactor, 0.002, 0.998), 0.5)).rgb;
