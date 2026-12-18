@@ -21,6 +21,8 @@ class HimalayanGlRenderer(private val context: Context) {
     private var solidProgram = 0
     private var discProgram = 0
     private var moonProgram = 0
+    private var moonDrawLogged = false
+    private var lastMoonVisibleDiag: Boolean? = null
     private var cloudProgram = 0
     private var blitProgram = 0
     private var dropletProgram = 0
@@ -134,6 +136,32 @@ class HimalayanGlRenderer(private val context: Context) {
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
         moonProgram = createProgram(DISC_VERTEX_SHADER, MOON_FRAGMENT_SHADER)
+        moonDrawLogged = false
+        lastMoonVisibleDiag = null
+        val moonProgErr = GLES20.glGetError()
+        android.util.Log.d("AtmosphereMoon", "onSurfaceCreated: moonProgram=$moonProgram glErr=$moonProgErr")
+        if (moonProgram == 0) {
+            val vs = compileShader(GLES20.GL_VERTEX_SHADER, DISC_VERTEX_SHADER)
+            val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, MOON_FRAGMENT_SHADER)
+            val vsLog = if (vs != 0) GLES20.glGetShaderInfoLog(vs) else "compileFailed"
+            val fsLog = if (fs != 0) GLES20.glGetShaderInfoLog(fs) else "compileFailed"
+            var linkLog = "skipped"
+            if (vs != 0 && fs != 0) {
+                val diagProg = GLES20.glCreateProgram()
+                if (diagProg != 0) {
+                    GLES20.glAttachShader(diagProg, vs)
+                    GLES20.glAttachShader(diagProg, fs)
+                    GLES20.glLinkProgram(diagProg)
+                    val linkStatus = IntArray(1)
+                    GLES20.glGetProgramiv(diagProg, GLES20.GL_LINK_STATUS, linkStatus, 0)
+                    linkLog = if (linkStatus[0] == 0) GLES20.glGetProgramInfoLog(diagProg) else "ok"
+                    GLES20.glDeleteProgram(diagProg)
+                }
+            }
+            if (vs != 0) GLES20.glDeleteShader(vs)
+            if (fs != 0) GLES20.glDeleteShader(fs)
+            android.util.Log.e("AtmosphereMoon", "moonProgram failed: vs=$vs ($vsLog) fs=$fs ($fsLog) link=$linkLog")
+        }
         cloudProgram = createProgram(CLOUD_VERTEX_SHADER, CLOUD_FRAGMENT_SHADER)
         blitProgram = createProgram(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
         dropletProgram = createProgram(DROPLET_VERTEX_SHADER, DROPLET_FRAGMENT_SHADER)
@@ -366,7 +394,21 @@ class HimalayanGlRenderer(private val context: Context) {
             }
         }
 
-        if (shouldShowMoon(state, weather)) {
+        val showMoon = shouldShowMoon(state, weather)
+        if (lastMoonVisibleDiag != showMoon) {
+            lastMoonVisibleDiag = showMoon
+            val skipReason = when {
+                showMoon -> "none"
+                !state.moonVisible -> "belowHorizon"
+                weather.rainIntensity > 0.02f -> "rain"
+                else -> "cloudCoverage"
+            }
+            android.util.Log.d(
+                "AtmosphereMoon",
+                "moonGate: show=$showMoon skip=$skipReason moonVisible=${state.moonVisible} x=${state.moonX} y=${state.moonY} illum=${state.moonIllumination} rain=${weather.rainIntensity} cloud=${weather.cloudCoverage}"
+            )
+        }
+        if (showMoon) {
             drawMoonDisc(state.moonX, state.moonY, 0.10f, state.moonIllumination, state.moonIsWaxing)
         }
 
@@ -749,6 +791,14 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(waxingHandle, if (isWaxing) 1.0f else -1.0f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
+        if (!moonDrawLogged) {
+            moonDrawLogged = true
+            val drawErr = GLES20.glGetError()
+            android.util.Log.d(
+                "AtmosphereMoon",
+                "drawMoonDisc: prog=$moonProgram pos=$posHandle center=$centerHandle rad=$radiusHandle asp=$aspectHandle illum=$illumHandle wax=$waxingHandle glErr=$drawErr"
+            )
+        }
     }
 
     private fun drawFogOverlay(state: DayNightState, density: Float) {
@@ -986,7 +1036,7 @@ class HimalayanGlRenderer(private val context: Context) {
         val linkStatus = IntArray(1)
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
         if (linkStatus[0] == 0) {
-            Log.e("HimalayanGlRenderer", "Program link error: ${GLES20.glGetProgramInfoLog(program)}")
+            Log.e("AtmosphereMoon", "Program link error: ${GLES20.glGetProgramInfoLog(program)}")
         }
         return program
     }
