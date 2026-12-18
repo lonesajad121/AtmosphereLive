@@ -272,7 +272,7 @@ class CelestialVisibilityTest {
         val sunset = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.SUNSET)
         val twilight = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.TWILIGHT)
         val night = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.NIGHT)
-        val day = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.MIDDAY)
+        val day = HimalayanGlRenderer.cloudPaletteForPhase(DayPhase.AFTERNOON)
 
         assertTrue(sunrise.hiR > twilight.hiR && twilight.hiR > night.hiR)
         assertTrue(day.hiB > sunset.hiB)
