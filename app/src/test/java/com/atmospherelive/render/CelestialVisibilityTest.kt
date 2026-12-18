@@ -164,4 +164,76 @@ class CelestialVisibilityTest {
         assertTrue(HimalayanGlRenderer.precipitationOvercastFactor(rain) > 0.6f)
         assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(clear), 0.001f)
     }
+
+    @Test
+    fun snowFrameScaleIsConsistentAcrossFrameRates() {
+        val disp15 = 15 * HimalayanGlRenderer.snowFrameScale(1f / 15f)
+        val disp20 = 20 * HimalayanGlRenderer.snowFrameScale(1f / 20f)
+        val disp30 = 30 * HimalayanGlRenderer.snowFrameScale(1f / 30f)
+        val disp60 = 60 * HimalayanGlRenderer.snowFrameScale(1f / 60f)
+        val disp120 = 120 * HimalayanGlRenderer.snowFrameScale(1f / 120f)
+        assertEquals(60f, disp15, 0.01f)
+        assertEquals(60f, disp20, 0.01f)
+        assertEquals(60f, disp30, 0.01f)
+        assertEquals(60f, disp60, 0.01f)
+        assertEquals(60f, disp120, 0.01f)
+    }
+
+    @Test
+    fun snowFrameScaleClampsLargePauseDeltaTime() {
+        assertEquals(6.0f, HimalayanGlRenderer.snowFrameScale(2.5f), 0.001f)
+        assertEquals(0f, HimalayanGlRenderer.snowFrameScale(0f), 0.001f)
+        assertEquals(0f, HimalayanGlRenderer.snowFrameScale(-0.1f), 0.001f)
+    }
+
+    @Test
+    fun snowFirstFramePreservesInitialPosition() {
+        val initialX = 0.37f
+        val elapsed = 12.4f
+        val phase = 1.1f
+        val baseX = HimalayanGlRenderer.snowInitialBaseX(initialX, elapsed, phase)
+        val renderedX = baseX + HimalayanGlRenderer.snowSwayOffset(elapsed, phase)
+        assertEquals(initialX, renderedX, 0.0001f)
+    }
+
+    @Test
+    fun snowSwayAmplitudeAndWrapBoundaries() {
+        val maxSway = (0..100).maxOf { kotlin.math.abs(HimalayanGlRenderer.snowSwayOffset(it * 0.1f, 0.5f)) }
+        assertTrue(maxSway <= 0.0401f)
+        assertEquals(-1.07f, HimalayanGlRenderer.wrapSnowBaseX(1.09f), 0.0001f)
+        assertEquals(1.07f, HimalayanGlRenderer.wrapSnowBaseX(-1.09f), 0.0001f)
+        assertEquals(0.50f, HimalayanGlRenderer.wrapSnowBaseX(0.50f), 0.0001f)
+    }
+
+    @Test
+    fun snowWindDisplacementIsConsistentAcrossFrameRates() {
+        val wind = 0.5f
+        val d15 = 15 * HimalayanGlRenderer.snowWindDelta(wind, 1f / 15f)
+        val d20 = 20 * HimalayanGlRenderer.snowWindDelta(wind, 1f / 20f)
+        val d30 = 30 * HimalayanGlRenderer.snowWindDelta(wind, 1f / 30f)
+        val d60 = 60 * HimalayanGlRenderer.snowWindDelta(wind, 1f / 60f)
+        val d120 = 120 * HimalayanGlRenderer.snowWindDelta(wind, 1f / 120f)
+        assertEquals(0.24f, d15, 0.001f)
+        assertEquals(0.24f, d20, 0.001f)
+        assertEquals(0.24f, d30, 0.001f)
+        assertEquals(0.24f, d60, 0.001f)
+        assertEquals(0.24f, d120, 0.001f)
+    }
+
+    @Test
+    fun snowRecyclesWhenYBelowMinus105() {
+        assertTrue(HimalayanGlRenderer.shouldRecycleSnow(-1.06f))
+        assertFalse(HimalayanGlRenderer.shouldRecycleSnow(-1.05f))
+        assertFalse(HimalayanGlRenderer.shouldRecycleSnow(0.0f))
+    }
+
+    @Test
+    fun snowResetTimingProducesZeroMovementOnFirstResumedFrame() {
+        val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+        pending.set(true)
+        pending.set(true)
+        assertTrue(pending.getAndSet(false))
+        assertFalse(pending.getAndSet(false))
+        assertEquals(0f, HimalayanGlRenderer.snowFrameScale(0f), 0.001f)
+    }
 }

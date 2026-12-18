@@ -149,6 +149,9 @@ class AtmosphereWallpaperService : WallpaperService() {
         }
 
         fun setVisible(isVisible: Boolean) {
+            if (isVisible) {
+                renderer.resetFrameTiming()
+            }
             synchronized(lock) {
                 visible = isVisible
                 lock.notifyAll()

@@ -9,6 +9,7 @@ import com.atmospherelive.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -94,6 +95,9 @@ class HimalayanGlRenderer(private val context: Context) {
 
     private val maxSnowFlakes = 90
     private val snowX = FloatArray(maxSnowFlakes) { Random.nextFloat() * 2f - 1f }
+    private val snowBaseX = FloatArray(maxSnowFlakes)
+    private var snowInitialized = false
+    private val resetTimingPending = AtomicBoolean(false)
     private val snowY = FloatArray(maxSnowFlakes) { Random.nextFloat() * 2f - 1f }
     private val snowSpeed = FloatArray(maxSnowFlakes) { 0.006f + Random.nextFloat() * 0.008f }
     private val snowPhase = FloatArray(maxSnowFlakes) { Random.nextFloat() * 6.28f }
@@ -265,17 +269,26 @@ class HimalayanGlRenderer(private val context: Context) {
         return true
     }
 
+    fun resetFrameTiming() {
+        resetTimingPending.set(true)
+    }
+
     fun drawFrame(
         state: DayNightState,
         weather: WeatherRenderState = WeatherRenderState(),
         elapsedSec: Float
     ) {
         if (!surfaceValid) return
-        val dt = if (lastElapsedSec < 0f) {
-            1f / 60f
-        } else {
-            (elapsedSec - lastElapsedSec).coerceIn(0f, 0.05f)
+        if (resetTimingPending.getAndSet(false)) {
+            lastElapsedSec = -1f
         }
+        val rawDt = if (lastElapsedSec < 0f) {
+            0f
+        } else {
+            (elapsedSec - lastElapsedSec).coerceAtLeast(0f)
+        }
+        val dt = if (lastElapsedSec < 0f) 1f / 60f else rawDt.coerceIn(0f, 0.05f)
+        val snowDt = rawDt.coerceIn(0f, 0.10f)
         lastElapsedSec = elapsedSec
 
         val useGlassDroplets = weather.rainIntensity > 0.02f && ensureFbo()
@@ -283,7 +296,7 @@ class HimalayanGlRenderer(private val context: Context) {
             // Pass 1: Render landscape + secondary rain into FBO
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
             GLES20.glViewport(0, 0, fboWidth, fboHeight)
-            drawScene(state, weather, elapsedSec, dt)
+            drawScene(state, weather, elapsedSec, dt, snowDt)
 
             // Pass 2: Composite FBO texture onto screen
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -293,7 +306,7 @@ class HimalayanGlRenderer(private val context: Context) {
             // Pass 3: Foreground glass droplets with localized refraction
             drawGlassDroplets(weather.rainIntensity, dt)
         } else {
-            drawScene(state, weather, elapsedSec, dt)
+            drawScene(state, weather, elapsedSec, dt, snowDt)
         }
     }
 
@@ -301,7 +314,8 @@ class HimalayanGlRenderer(private val context: Context) {
         state: DayNightState,
         weather: WeatherRenderState,
         elapsedSec: Float,
-        dt: Float
+        dt: Float,
+        snowDt: Float
     ) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
@@ -341,7 +355,7 @@ class HimalayanGlRenderer(private val context: Context) {
         }
 
         if (weather.snowIntensity > 0.02f) {
-            drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec)
+            drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec, snowDt)
         }
     }
 
@@ -703,15 +717,28 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(posHandle)
     }
 
-    private fun drawSnow(intensity: Float, windVelocity: Float, elapsedSec: Float) {
+    private fun drawSnow(intensity: Float, windVelocity: Float, elapsedSec: Float, snowDt: Float) {
+        if (!snowInitialized) {
+            for (i in 0 until maxSnowFlakes) {
+                snowBaseX[i] = snowX[i] - sin(elapsedSec * 1.8f + snowPhase[i]) * 0.04f
+            }
+            snowInitialized = true
+        }
         val activeCount = (maxSnowFlakes * intensity).toInt().coerceIn(10, maxSnowFlakes)
+        val frameScale = snowFrameScale(snowDt)
         for (i in 0 until activeCount) {
-            snowY[i] -= snowSpeed[i]
-            snowX[i] += windVelocity * 0.008f + sin(elapsedSec * 1.8f + snowPhase[i]) * 0.002f
+            snowY[i] -= snowSpeed[i] * frameScale
+            snowBaseX[i] += windVelocity * 0.008f * frameScale
+            if (snowBaseX[i] > 1.08f) {
+                snowBaseX[i] -= 2.16f
+            } else if (snowBaseX[i] < -1.08f) {
+                snowBaseX[i] += 2.16f
+            }
             if (snowY[i] < -1.05f) {
                 snowY[i] = 1.05f
-                snowX[i] = Random.nextFloat() * 2f - 1f
+                snowBaseX[i] = Random.nextFloat() * 2f - 1f
             }
+            snowX[i] = snowBaseX[i] + sin(elapsedSec * 1.8f + snowPhase[i]) * 0.04f
             val idx = i * 2
             snowVertices[idx] = snowX[i]
             snowVertices[idx + 1] = snowY[i]
@@ -859,6 +886,34 @@ class HimalayanGlRenderer(private val context: Context) {
 
         internal fun shouldShowMoon(state: DayNightState, weather: WeatherRenderState): Boolean {
             return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
+        }
+
+        internal fun snowFrameScale(dt: Float): Float {
+            return dt.coerceIn(0f, 0.10f) * 60f
+        }
+
+        internal fun snowInitialBaseX(snowX: Float, elapsedSec: Float, phase: Float): Float {
+            return snowX - sin(elapsedSec * 1.8f + phase) * 0.04f
+        }
+
+        internal fun snowSwayOffset(elapsedSec: Float, phase: Float): Float {
+            return sin(elapsedSec * 1.8f + phase) * 0.04f
+        }
+
+        internal fun wrapSnowBaseX(baseX: Float): Float {
+            return when {
+                baseX > 1.08f -> baseX - 2.16f
+                baseX < -1.08f -> baseX + 2.16f
+                else -> baseX
+            }
+        }
+
+        internal fun snowWindDelta(windVelocity: Float, snowDt: Float): Float {
+            return windVelocity * 0.008f * snowFrameScale(snowDt)
+        }
+
+        internal fun shouldRecycleSnow(snowY: Float): Boolean {
+            return snowY < -1.05f
         }
 
         internal fun precipitationOvercastFactor(weather: WeatherRenderState): Float {
