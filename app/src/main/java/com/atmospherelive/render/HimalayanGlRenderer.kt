@@ -696,7 +696,7 @@ class HimalayanGlRenderer(private val context: Context) {
             state.phase == DayPhase.DAWN ||
                 state.phase == DayPhase.SUNRISE ||
                 state.phase == DayPhase.SUNSET ||
-                state.phase == DayPhase.DUSK
+                state.phase == DayPhase.TWILIGHT
             )
         val dayHiR = if (isWarmSun) 1.000f else 0.976f
         val dayHiG = if (isWarmSun) 0.886f else 0.984f
