@@ -42,6 +42,9 @@ class HimalayanGlRenderer(private val context: Context) {
     private var viewportHeight = 0
     private var lastElapsedSec = -1f
     private var cloudTimeSec = 0f
+    private var smoothedCloudCoverage = -1f
+    private var smoothedOvercast = -1f
+    private var smoothedWindDirSign = 1f
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -328,6 +331,38 @@ class HimalayanGlRenderer(private val context: Context) {
         return true
     }
 
+    private var transitionFromWeather: WeatherRenderState? = null
+    private var transitionToWeather: WeatherRenderState? = null
+    private var transitionProgress = 1f
+
+    private fun resolveSmoothWeather(target: WeatherRenderState, dt: Float): WeatherRenderState {
+        val currentTo = transitionToWeather
+        if (transitionFromWeather == null || currentTo == null) {
+            transitionFromWeather = target
+            transitionToWeather = target
+            transitionProgress = 1f
+            return target
+        }
+        if (target != currentTo) {
+            transitionFromWeather = WeatherRenderMapper.interpolate(
+                transitionFromWeather!!,
+                currentTo,
+                transitionProgress
+            )
+            transitionToWeather = target
+            transitionProgress = 0f
+        }
+        if (transitionProgress < 1f) {
+            transitionProgress = (transitionProgress + dt / 1.75f).coerceAtMost(1f)
+            return WeatherRenderMapper.interpolate(
+                transitionFromWeather!!,
+                transitionToWeather!!,
+                transitionProgress
+            )
+        }
+        return transitionToWeather!!
+    }
+
     fun resetFrameTiming() {
         resetTimingPending.set(true)
     }
@@ -351,7 +386,8 @@ class HimalayanGlRenderer(private val context: Context) {
         lastElapsedSec = elapsedSec
         cloudTimeSec += dt
 
-        val useGlassDroplets = weather.rainIntensity > 0.02f && ensureFbo()
+        val activeWeather = resolveSmoothWeather(weather, dt)
+        val useGlassDroplets = activeWeather.rainIntensity > 0.02f && ensureFbo()
         if (useGlassDroplets) {
             // Pass 1: Render landscape + secondary rain into FBO
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
@@ -413,7 +449,7 @@ class HimalayanGlRenderer(private val context: Context) {
         }
 
         if (weather.cloudCoverage > 0.05f) {
-            drawClouds(state, weather, elapsedSec)
+            drawClouds(state, weather, elapsedSec, dt)
         }
 
         drawMountainLayer(farMountainBuffer, 18, state.farMountain)
@@ -615,7 +651,7 @@ class HimalayanGlRenderer(private val context: Context) {
         return drawnCount + 1
     }
 
-    private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float) {
+    private fun drawClouds(state: DayNightState, weather: WeatherRenderState, elapsedSec: Float, dt: Float) {
         val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
         val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
         val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
@@ -638,14 +674,39 @@ class HimalayanGlRenderer(private val context: Context) {
         val wispyTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudWispyTex")
         val lutTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudLutTex")
 
-        val effectiveCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
-        val overcast = precipitationOvercastFactor(weather)
-        val windScale = (weather.windVelocity / 0.15f).coerceIn(0.6f, 2.2f)
+        val targetCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
+        val targetOvercast = precipitationOvercastFactor(weather)
+        if (smoothedCloudCoverage < 0f) {
+            smoothedCloudCoverage = targetCoverage
+            smoothedOvercast = targetOvercast
+        } else {
+            val blend = (1f - kotlin.math.exp(-2.4f * dt)).coerceIn(0f, 1f)
+            smoothedCloudCoverage += (targetCoverage - smoothedCloudCoverage) * blend
+            smoothedOvercast += (targetOvercast - smoothedOvercast) * blend
+        }
+        val effectiveCoverage = smoothedCloudCoverage.coerceIn(0f, 1f)
+        val overcast = smoothedOvercast.coerceIn(0f, 1f)
+        val targetDirSign = windDirectionToHorizontalComponent(weather.windDirectionDeg)
+        val dirBlend = (1f - kotlin.math.exp(-1.5f * dt)).coerceIn(0f, 1f)
+        smoothedWindDirSign += (targetDirSign - smoothedWindDirSign) * dirBlend
+        val windScale = (weather.windVelocity / 0.15f).coerceIn(0.6f, 2.2f) * smoothedWindDirSign
 
         val isNight = state.starAlpha > 0.4f
-        val dayHiR = 0.976f; val dayHiG = 0.984f; val dayHiB = 0.996f
-        val dayMidR = 0.851f; val dayMidG = 0.890f; val dayMidB = 0.941f
-        val dayShR = 0.580f; val dayShG = 0.678f; val dayShB = 0.788f
+        val isWarmSun = !isNight && (
+            state.phase == DayPhase.DAWN ||
+                state.phase == DayPhase.SUNRISE ||
+                state.phase == DayPhase.SUNSET ||
+                state.phase == DayPhase.DUSK
+            )
+        val dayHiR = if (isWarmSun) 1.000f else 0.976f
+        val dayHiG = if (isWarmSun) 0.886f else 0.984f
+        val dayHiB = if (isWarmSun) 0.722f else 0.996f
+        val dayMidR = if (isWarmSun) 0.902f else 0.851f
+        val dayMidG = if (isWarmSun) 0.702f else 0.890f
+        val dayMidB = if (isWarmSun) 0.604f else 0.941f
+        val dayShR = if (isWarmSun) 0.478f else 0.580f
+        val dayShG = if (isWarmSun) 0.416f else 0.678f
+        val dayShB = if (isWarmSun) 0.525f else 0.788f
 
         val nightHiR = 0.34f; val nightHiG = 0.39f; val nightHiB = 0.52f
         val nightMidR = 0.24f; val nightMidG = 0.28f; val nightMidB = 0.39f
@@ -690,7 +751,7 @@ class HimalayanGlRenderer(private val context: Context) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudWispyTexId)
             GLES20.glUniform1i(wispyTexHandle, 1)
         }
-        val useLut = cloudLutTexId != 0 && !isNight && overcast < 0.1f
+        val useLut = cloudLutTexId != 0 && !isNight && !isWarmSun && overcast < 0.1f
         GLES20.glUniform1i(useLutHandle, if (useLut) 1 else 0)
         if (useLut) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
@@ -1097,6 +1158,11 @@ class HimalayanGlRenderer(private val context: Context) {
                 else -> 0f
             }
         }
+
+        internal fun windDirectionToHorizontalComponent(windDirectionDeg: Int?): Float {
+            if (windDirectionDeg == null || windDirectionDeg < 0 || windDirectionDeg > 360) return 1f
+            return (-kotlin.math.sin(Math.toRadians(windDirectionDeg.toDouble()))).toFloat()
+        }
         const val DIAGNOSTIC_RENDER_TEST = false
         const val CONSTANT_CLOUD_TEST = false
         const val CLOUD_NOISE_DEBUG = false
@@ -1376,14 +1442,14 @@ class HimalayanGlRenderer(private val context: Context) {
 
         private const val MOON_FRAGMENT_SHADER = """
             precision mediump float;
-            varying vec2 vScreenPos;
+            varying vec2 vPos;
             uniform vec2 uCenter;
             uniform float uRadius;
             uniform float uAspect;
             uniform float uIllumination;
             uniform float uWaxing;
             void main() {
-                vec2 p = vec2((vScreenPos.x - uCenter.x) * uAspect, vScreenPos.y - uCenter.y) / max(uRadius, 0.0001);
+                vec2 p = vec2((vPos.x - uCenter.x) * uAspect, vPos.y - uCenter.y) / max(uRadius, 0.0001);
                 float r2 = dot(p, p);
                 if (r2 > 1.0) discard;
                 float r = sqrt(r2);

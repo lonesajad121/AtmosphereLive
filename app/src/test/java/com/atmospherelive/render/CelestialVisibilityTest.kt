@@ -236,4 +236,20 @@ class CelestialVisibilityTest {
         assertFalse(pending.getAndSet(false))
         assertEquals(0f, HimalayanGlRenderer.snowFrameScale(0f), 0.001f)
     }
+
+    @Test
+    fun windDirectionMapsToHorizontalComponentWithSafeFallback() {
+        assertEquals(0f, HimalayanGlRenderer.windDirectionToHorizontalComponent(0), 0.001f)
+        assertEquals(-0.7071f, HimalayanGlRenderer.windDirectionToHorizontalComponent(45), 0.001f)
+        assertEquals(-1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(90), 0.001f)
+        assertEquals(-0.7071f, HimalayanGlRenderer.windDirectionToHorizontalComponent(135), 0.001f)
+        assertEquals(0f, HimalayanGlRenderer.windDirectionToHorizontalComponent(180), 0.001f)
+        assertEquals(0.7071f, HimalayanGlRenderer.windDirectionToHorizontalComponent(225), 0.001f)
+        assertEquals(1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(270), 0.001f)
+        assertEquals(0.7071f, HimalayanGlRenderer.windDirectionToHorizontalComponent(315), 0.001f)
+        assertEquals(0f, HimalayanGlRenderer.windDirectionToHorizontalComponent(360), 0.001f)
+        assertEquals(1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(null), 0.001f)
+        assertEquals(1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(-10), 0.001f)
+        assertEquals(1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(400), 0.001f)
+    }
 }

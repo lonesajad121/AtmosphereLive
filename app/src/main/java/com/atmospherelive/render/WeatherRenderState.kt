@@ -20,7 +20,8 @@ data class WeatherRenderState(
     val cloudCoverage: Float = 0f,     // 0f..1f
     val windVelocity: Float = 0.05f,   // normalized horizontal drift
     val sunDimFactor: Float = 0f,      // 0f..0.65f
-    val lightningEnabled: Boolean = false
+    val lightningEnabled: Boolean = false,
+    val windDirectionDeg: Int? = null
 )
 
 object WeatherRenderMapper {
@@ -30,6 +31,7 @@ object WeatherRenderMapper {
 
         val cloudNorm = (weather.cloudCoverPercent.coerceIn(0, 100)) / 100f
         val windNorm = (weather.windSpeedKmh.toFloat().coerceIn(0f, 80f) / 80f) * 0.6f + 0.04f
+        val windDir = weather.windDirectionDeg.coerceIn(0, 360)
         val precipFactor = (weather.precipitationMm.toFloat().coerceIn(0f, 10f) / 10f)
 
         return when (weather.condition) {
@@ -47,7 +49,7 @@ object WeatherRenderMapper {
             )
             WeatherCondition.CLOUDY -> WeatherRenderState(
                 effectType = WeatherEffectType.CLOUDY,
-                cloudCoverage = cloudNorm.coerceIn(0.65f, 1.0f),
+                cloudCoverage = cloudNorm.coerceIn(0.60f, 1.0f),
                 windVelocity = windNorm,
                 sunDimFactor = 0.45f
             )
@@ -94,6 +96,30 @@ object WeatherRenderMapper {
                 sunDimFactor = 0.65f,
                 lightningEnabled = true
             )
+        }.copy(windDirectionDeg = windDir).let { base ->
+            if (base.effectType == WeatherEffectType.NONE || base.effectType == WeatherEffectType.CLOUDY) {
+                val mistDensity = if (weather.relativeHumidity >= 90 && weather.windSpeedKmh < 12.0) {
+                    ((weather.relativeHumidity - 90) / 10f * 0.25f).coerceIn(0f, 0.25f)
+                } else 0f
+                if (mistDensity > base.fogDensity) base.copy(fogDensity = mistDensity) else base
+            } else {
+                base
+            }
         }
+    }
+
+    fun interpolate(from: WeatherRenderState, to: WeatherRenderState, fraction: Float): WeatherRenderState {
+        val t = fraction.coerceIn(0f, 1f)
+        fun lerp(a: Float, b: Float) = a + (b - a) * t
+        return WeatherRenderState(
+            effectType = if (t < 0.5f) from.effectType else to.effectType,
+            rainIntensity = lerp(from.rainIntensity, to.rainIntensity),
+            snowIntensity = lerp(from.snowIntensity, to.snowIntensity),
+            fogDensity = lerp(from.fogDensity, to.fogDensity),
+            cloudCoverage = lerp(from.cloudCoverage, to.cloudCoverage),
+            windVelocity = lerp(from.windVelocity, to.windVelocity),
+            sunDimFactor = lerp(from.sunDimFactor, to.sunDimFactor),
+            lightningEnabled = if (t < 0.5f) from.lightningEnabled else to.lightningEnabled
+        )
     }
 }
