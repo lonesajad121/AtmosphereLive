@@ -589,8 +589,8 @@ class HimalayanGlRenderer(private val context: Context) {
         val farCount = activeTotal / 2
         val nearCount = activeTotal - farCount
 
-        drawRainLayer(0, farCount, halfWidth = 0.0022f, alpha = 0.28f, windVelocity = windVelocity * 0.7f, dt = dt)
-        drawRainLayer(maxRainDrops / 2, nearCount, halfWidth = 0.0042f, alpha = 0.48f, windVelocity = windVelocity * 1.15f, dt = dt)
+        drawRainLayer(0, farCount, halfWidth = 0.0030f, alpha = 0.34f, windVelocity = windVelocity * 0.7f, dt = dt)
+        drawRainLayer(maxRainDrops / 2, nearCount, halfWidth = 0.0056f, alpha = 0.56f, windVelocity = windVelocity * 1.15f, dt = dt)
     }
 
     private fun drawRainLayer(
@@ -602,8 +602,8 @@ class HimalayanGlRenderer(private val context: Context) {
         dt: Float
     ) {
         if (count <= 0) return
-        val baseWindDx = windVelocity * 0.065f + 0.012f
-        val frameScale = dt * 60f
+        val baseWindDx = (windVelocity * 0.018f).coerceIn(-0.025f, 0.025f)
+        val frameScale = dt * 39f
         for (k in 0 until count) {
             val i = startIdx + k
             val dropDx = baseWindDx * rainSlantJitter[i]
@@ -612,6 +612,11 @@ class HimalayanGlRenderer(private val context: Context) {
             val dxMove = dyMove * (dropDx / safeLen)
             rainY[i] -= dyMove
             rainX[i] += dxMove
+            if (rainX[i] > 1.05f) {
+                rainX[i] -= 2.1f
+            } else if (rainX[i] < -1.05f) {
+                rainX[i] += 2.1f
+            }
             if (rainY[i] < -1.05f) {
                 rainY[i] = 1.05f
                 rainX[i] = Random.nextFloat() * 2f - 1f
