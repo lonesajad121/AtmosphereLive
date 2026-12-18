@@ -308,13 +308,15 @@ class HimalayanGlRenderer(private val context: Context) {
             drawStars(state.starAlpha * twinkle * (1f - weather.cloudCoverage * 0.8f))
         }
 
-        if (state.sunVisible) {
-            val sunAlpha = (1f - weather.sunDimFactor).coerceIn(0.2f, 1f)
-            drawCelestialDisc(state.sunX, state.sunY, 0.24f, RgbColor(1.0f * sunAlpha, 0.86f * sunAlpha, 0.58f * sunAlpha))
-            drawCelestialDisc(state.sunX, state.sunY, 0.12f, RgbColor(1.0f * sunAlpha, 0.95f * sunAlpha, 0.78f * sunAlpha))
+        if (shouldShowSun(state, weather)) {
+            val sunAlpha = (1f - weather.sunDimFactor).coerceIn(0f, 1f)
+            if (sunAlpha > 0.02f) {
+                drawCelestialDisc(state.sunX, state.sunY, 0.24f, RgbColor(1.0f * sunAlpha, 0.86f * sunAlpha, 0.58f * sunAlpha))
+                drawCelestialDisc(state.sunX, state.sunY, 0.12f, RgbColor(1.0f * sunAlpha, 0.95f * sunAlpha, 0.78f * sunAlpha))
+            }
         }
 
-        if (state.moonVisible && weather.cloudCoverage < 0.85f) {
+        if (shouldShowMoon(state, weather)) {
             drawCelestialDisc(state.moonX, state.moonY, 0.10f, RgbColor(0.88f, 0.92f, 1.0f))
         }
 
@@ -807,6 +809,13 @@ class HimalayanGlRenderer(private val context: Context) {
     }
 
     companion object {
+        internal fun shouldShowSun(state: DayNightState, weather: WeatherRenderState): Boolean {
+            return state.sunVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
+        }
+
+        internal fun shouldShowMoon(state: DayNightState, weather: WeatherRenderState): Boolean {
+            return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
+        }
         const val DIAGNOSTIC_RENDER_TEST = false
         const val CONSTANT_CLOUD_TEST = false
         const val CLOUD_NOISE_DEBUG = false
