@@ -8,8 +8,8 @@ import org.junit.Test
 
 class CelestialVisibilityTest {
 
-    private val dayState = DayNightCalculator.fromHour(12f)
-    private val nightState = DayNightCalculator.fromHour(23f)
+    private val dayState = DayNightCalculator.calculate(12f)
+    private val nightState = DayNightCalculator.calculate(23f)
 
     @Test
     fun dayRainHidesSun() {
@@ -79,13 +79,11 @@ class CelestialVisibilityTest {
     fun automaticWeatherMapperRainHidesSunAndMoon() {
         val autoRain = WeatherRenderMapper.fromWeatherData(
             WeatherData(
-                temperatureC = 14.0,
                 condition = WeatherCondition.RAIN,
-                cloudCoverPercent = 90,
-                precipitationMm = 4.5,
+                temperatureC = 14.0,
                 windSpeedKmh = 12.0,
-                isDay = true,
-                timestampEpochSec = 0L
+                cloudCoverPercent = 90,
+                precipitationMm = 4.5
             )
         )
         assertFalse(HimalayanGlRenderer.shouldShowSun(dayState, autoRain))
