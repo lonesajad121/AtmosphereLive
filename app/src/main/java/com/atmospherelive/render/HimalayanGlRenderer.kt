@@ -1050,10 +1050,13 @@ class HimalayanGlRenderer(private val context: Context) {
                 float skyMask = mix(smoothstep(0.32, 0.72, vUv.y), smoothstep(0.20, 0.52, vUv.y), uOvercast);
                 float maxAlpha = mix(0.62, 0.94, uOvercast);
                 if (uUseTextures == 1) {
-                    vec2 uv1 = vec2(vUv.x * uAspect * 3.8 + uTime, vUv.y * 4.4);
-                    vec2 uv2 = vec2(vUv.x * uAspect * 5.2 + uTime * 1.4, vUv.y * 7.2 + 0.42);
-                    float baseTex = texture2D(uCloudBaseTex, uv1).r;
+                    vec2 uv1 = vec2(vUv.x * uAspect * 1.6 + uTime, vUv.y * 2.0);
+                    vec2 uv2 = vec2(vUv.x * uAspect * 2.9 + uTime * 1.35, vUv.y * 3.4 + 0.42);
                     float wispyTex = texture2D(uCloudWispyTex, uv2).r;
+                    vec2 warp = vec2(wispyTex - 0.5, (wispyTex - 0.5) * 0.6) * 0.12;
+                    float base1 = texture2D(uCloudBaseTex, uv1 + warp).r;
+                    float base2 = texture2D(uCloudBaseTex, uv1 * 2.13 + vec2(0.37, 0.71) + warp * 0.5).r;
+                    float baseTex = mix(base1, base2, 0.35);
                     float broadTex = texture2D(uCloudBaseTex, uv1 * 0.45 + vec2(0.31, 0.17)).r;
 
                     float eroded = baseTex - (1.0 - wispyTex) * 0.14;
