@@ -527,6 +527,7 @@ class HimalayanGlRenderer(private val context: Context) {
         val posHandle = GLES20.glGetAttribLocation(cloudProgram, "aPosition")
         val timeHandle = GLES20.glGetUniformLocation(cloudProgram, "uTime")
         val coverageHandle = GLES20.glGetUniformLocation(cloudProgram, "uCoverage")
+        val overcastHandle = GLES20.glGetUniformLocation(cloudProgram, "uOvercast")
         val aspectHandle = GLES20.glGetUniformLocation(cloudProgram, "uAspect")
         val colorHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudColor")
         val horizonColorHandle = GLES20.glGetUniformLocation(cloudProgram, "uHorizonGlowColor")
@@ -535,12 +536,19 @@ class HimalayanGlRenderer(private val context: Context) {
         val wispyTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudWispyTex")
 
         val effectiveCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
+        val overcast = precipitationOvercastFactor(weather)
         val effectiveTime = elapsedSec * weather.windVelocity * 0.12f
 
         val isNight = state.starAlpha > 0.4f
-        val r = if (isNight) 0.30f else 0.96f
-        val g = if (isNight) 0.35f else 0.97f
-        val b = if (isNight) 0.48f else 1.0f
+        val baseR = if (isNight) 0.30f else 0.96f
+        val baseG = if (isNight) 0.35f else 0.97f
+        val baseB = if (isNight) 0.48f else 1.0f
+        val rainR = if (isNight) 0.14f else 0.46f
+        val rainG = if (isNight) 0.17f else 0.51f
+        val rainB = if (isNight) 0.24f else 0.58f
+        val r = baseR + (rainR - baseR) * overcast
+        val g = baseG + (rainG - baseG) * overcast
+        val b = baseB + (rainB - baseB) * overcast
 
         GLES20.glUseProgram(cloudProgram)
         val hasTextures = cloudBaseTexId != 0 && cloudWispyTexId != 0
@@ -561,6 +569,7 @@ class HimalayanGlRenderer(private val context: Context) {
 
         GLES20.glUniform1f(timeHandle, effectiveTime)
         GLES20.glUniform1f(coverageHandle, effectiveCoverage)
+        GLES20.glUniform1f(overcastHandle, overcast)
         GLES20.glUniform1f(aspectHandle, aspectRatio)
         GLES20.glUniform3f(colorHandle, r, g, b)
         GLES20.glUniform3f(horizonColorHandle, state.skyBottom.r, state.skyBottom.g, state.skyBottom.b)
@@ -816,6 +825,14 @@ class HimalayanGlRenderer(private val context: Context) {
         internal fun shouldShowMoon(state: DayNightState, weather: WeatherRenderState): Boolean {
             return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
         }
+
+        internal fun precipitationOvercastFactor(weather: WeatherRenderState): Float {
+            return when (weather.effectType) {
+                WeatherEffectType.THUNDERSTORM -> 1.0f
+                WeatherEffectType.RAIN -> (0.55f + weather.rainIntensity * 0.40f).coerceIn(0.65f, 0.95f)
+                else -> 0f
+            }
+        }
         const val DIAGNOSTIC_RENDER_TEST = false
         const val CONSTANT_CLOUD_TEST = false
         const val CLOUD_NOISE_DEBUG = false
@@ -904,6 +921,7 @@ class HimalayanGlRenderer(private val context: Context) {
             varying vec2 vUv;
             uniform float uTime;
             uniform float uCoverage;
+            uniform float uOvercast;
             uniform float uAspect;
             uniform vec3 uCloudColor;
             uniform vec3 uHorizonGlowColor;
@@ -939,37 +957,49 @@ class HimalayanGlRenderer(private val context: Context) {
             }
 
             void main() {
-                float skyMask = smoothstep(0.32, 0.72, vUv.y);
+                float skyMask = mix(smoothstep(0.32, 0.72, vUv.y), smoothstep(0.20, 0.52, vUv.y), uOvercast);
+                float maxAlpha = mix(0.62, 0.94, uOvercast);
                 if (uUseTextures == 1) {
                     vec2 uv1 = vec2(vUv.x * uAspect * 3.8 + uTime, vUv.y * 4.4);
                     vec2 uv2 = vec2(vUv.x * uAspect * 5.2 + uTime * 1.4, vUv.y * 7.2 + 0.42);
                     float baseTex = texture2D(uCloudBaseTex, uv1).r;
                     float wispyTex = texture2D(uCloudWispyTex, uv2).r;
+                    float broadTex = texture2D(uCloudBaseTex, uv1 * 0.45 + vec2(0.31, 0.17)).r;
 
                     float eroded = baseTex - (1.0 - wispyTex) * 0.14;
-                    float threshold = mix(0.64, 0.24, uCoverage);
-                    float cloud = smoothstep(threshold, threshold + 0.16, eroded);
-                    float baseAlpha = cloud * skyMask * 0.52;
+                    float clearThreshold = mix(0.64, 0.24, uCoverage);
+                    float clearCloud = smoothstep(clearThreshold, clearThreshold + 0.16, eroded);
+
+                    float precipThreshold = mix(0.26, 0.18, uOvercast);
+                    float precipDetail = smoothstep(precipThreshold, precipThreshold + 0.30, eroded);
+                    float broadDeck = smoothstep(0.28, 0.58, broadTex * 0.7 + wispyTex * 0.3);
+                    float precipCloud = max(broadDeck * 0.88, precipDetail);
+
+                    float baseAlpha = mix(clearCloud * 0.52, precipCloud * 0.94, uOvercast) * skyMask;
 
                     float cirrusMask = smoothstep(0.45, 0.82, vUv.y);
                     float cirrus = smoothstep(0.54, 0.74, wispyTex);
                     float cirrusAlpha = cirrus * cirrusMask * 0.24 * uCoverage;
 
-                    float shade = clamp(0.76 + 0.24 * (baseTex - (1.0 - wispyTex) * 0.16), 0.76, 1.0);
-                    float horizonMix = (1.0 - smoothstep(0.30, 0.78, vUv.y)) * 0.45;
+                    float clearShade = clamp(0.76 + 0.24 * (baseTex - (1.0 - wispyTex) * 0.16), 0.76, 1.0);
+                    float precipShade = clamp(0.56 + 0.44 * (baseTex - (1.0 - wispyTex) * 0.20), 0.56, 1.0);
+                    float shade = mix(clearShade, precipShade, uOvercast);
+                    float horizonMix = (1.0 - smoothstep(0.30, 0.78, vUv.y)) * 0.45 * (1.0 - uOvercast * 0.80);
                     vec3 litColor = mix(uCloudColor, uHorizonGlowColor, horizonMix) * shade;
-                    float alpha = clamp(baseAlpha + cirrusAlpha * (1.0 - baseAlpha), 0.0, 0.62);
+                    float alpha = clamp(baseAlpha + cirrusAlpha * (1.0 - baseAlpha), 0.0, maxAlpha);
                     gl_FragColor = vec4(litColor, alpha);
                     return;
                 }
                 vec2 uv = vec2(vUv.x * uAspect * 3.8 + uTime, vUv.y * 5.2);
                 float baseN = clamp((fbm(uv) - 0.30) / 0.40, 0.0, 1.0);
                 float detailN = clamp((fbm(uv * 2.4 + vec2(1.7, 3.1)) - 0.30) / 0.40, 0.0, 1.0);
-                float threshold = mix(0.66, 0.24, uCoverage);
+                float threshold = mix(mix(0.66, 0.24, uCoverage), 0.18, uOvercast);
                 float eroded = baseN - (1.0 - detailN) * 0.22;
-                float cloud = smoothstep(threshold, threshold + 0.18, eroded);
-                float shade = clamp(0.80 + 0.20 * (baseN - (1.0 - detailN) * 0.25), 0.80, 1.0);
-                float alpha = clamp(cloud * skyMask * 0.56, 0.0, 0.62);
+                float cloud = smoothstep(threshold, threshold + mix(0.18, 0.30, uOvercast), eroded);
+                float clearShade = clamp(0.80 + 0.20 * (baseN - (1.0 - detailN) * 0.25), 0.80, 1.0);
+                float precipShade = clamp(0.58 + 0.42 * (baseN - (1.0 - detailN) * 0.25), 0.58, 1.0);
+                float shade = mix(clearShade, precipShade, uOvercast);
+                float alpha = clamp(cloud * skyMask * mix(0.56, 0.94, uOvercast), 0.0, maxAlpha);
                 gl_FragColor = vec4(uCloudColor * shade, alpha);
             }
         """
