@@ -252,4 +252,16 @@ class CelestialVisibilityTest {
         assertEquals(1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(-10), 0.001f)
         assertEquals(1f, HimalayanGlRenderer.windDirectionToHorizontalComponent(400), 0.001f)
     }
+
+    @Test
+    fun partlyCloudyAndCloudyCoverageAreContinuous() {
+        val partly = WeatherRenderMapper.fromWeatherData(
+            WeatherData(condition = WeatherCondition.PARTLY_CLOUDY, cloudCoverPercent = 60)
+        )
+        val cloudy = WeatherRenderMapper.fromWeatherData(
+            WeatherData(condition = WeatherCondition.CLOUDY, cloudCoverPercent = 60)
+        )
+        assertEquals(0.60f, partly.cloudCoverage, 0.001f)
+        assertEquals(0.60f, cloudy.cloudCoverage, 0.001f)
+    }
 }

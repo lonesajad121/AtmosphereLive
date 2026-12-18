@@ -698,15 +698,16 @@ class HimalayanGlRenderer(private val context: Context) {
                 state.phase == DayPhase.SUNSET ||
                 state.phase == DayPhase.TWILIGHT
             )
-        val dayHiR = if (isWarmSun) 1.000f else 0.976f
-        val dayHiG = if (isWarmSun) 0.886f else 0.984f
-        val dayHiB = if (isWarmSun) 0.722f else 0.996f
-        val dayMidR = if (isWarmSun) 0.902f else 0.851f
-        val dayMidG = if (isWarmSun) 0.702f else 0.890f
-        val dayMidB = if (isWarmSun) 0.604f else 0.941f
-        val dayShR = if (isWarmSun) 0.478f else 0.580f
-        val dayShG = if (isWarmSun) 0.416f else 0.678f
-        val dayShB = if (isWarmSun) 0.525f else 0.788f
+        val twilightDim = if (state.phase == DayPhase.TWILIGHT) 0.65f else 1.0f
+        val dayHiR = (if (isWarmSun) 1.000f else 0.976f) * twilightDim
+        val dayHiG = (if (isWarmSun) 0.886f else 0.984f) * twilightDim
+        val dayHiB = (if (isWarmSun) 0.722f else 0.996f) * twilightDim
+        val dayMidR = (if (isWarmSun) 0.902f else 0.851f) * twilightDim
+        val dayMidG = (if (isWarmSun) 0.702f else 0.890f) * twilightDim
+        val dayMidB = (if (isWarmSun) 0.604f else 0.941f) * twilightDim
+        val dayShR = (if (isWarmSun) 0.478f else 0.580f) * twilightDim
+        val dayShG = (if (isWarmSun) 0.416f else 0.678f) * twilightDim
+        val dayShB = (if (isWarmSun) 0.525f else 0.788f) * twilightDim
 
         val nightHiR = 0.34f; val nightHiG = 0.39f; val nightHiB = 0.52f
         val nightMidR = 0.24f; val nightMidG = 0.28f; val nightMidB = 0.39f
