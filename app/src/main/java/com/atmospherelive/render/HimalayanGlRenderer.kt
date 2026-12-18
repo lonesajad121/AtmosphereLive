@@ -555,7 +555,7 @@ class HimalayanGlRenderer(private val context: Context) {
 
         val effectiveCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
         val overcast = precipitationOvercastFactor(weather)
-        val effectiveTime = elapsedSec * weather.windVelocity * 0.12f
+        val effectiveTime = elapsedSec * weather.windVelocity.coerceAtLeast(0.08f) * 0.28f
 
         val isNight = state.starAlpha > 0.4f
         val baseR = if (isNight) 0.30f else 0.96f
@@ -1050,14 +1050,14 @@ class HimalayanGlRenderer(private val context: Context) {
                 float skyMask = mix(smoothstep(0.32, 0.72, vUv.y), smoothstep(0.20, 0.52, vUv.y), uOvercast);
                 float maxAlpha = mix(0.62, 0.94, uOvercast);
                 if (uUseTextures == 1) {
-                    vec2 uv1 = vec2(vUv.x * uAspect * 1.6 + uTime, vUv.y * 2.0);
-                    vec2 uv2 = vec2(vUv.x * uAspect * 2.9 + uTime * 1.35, vUv.y * 3.4 + 0.42);
+                    vec2 uv1 = vec2(vUv.x * uAspect * 1.45 + uTime, vUv.y * 1.95);
+                    vec2 uv2 = vec2(vUv.x * uAspect * 1.15 + uTime * 0.55, vUv.y * 4.6 + 0.42);
                     float wispyTex = texture2D(uCloudWispyTex, uv2).r;
-                    vec2 warp = vec2(wispyTex - 0.5, (wispyTex - 0.5) * 0.6) * 0.12;
+                    float broadTex = texture2D(uCloudBaseTex, uv1 * 0.45 + vec2(0.31, 0.17)).r;
+                    vec2 warp = vec2(wispyTex - 0.5, (broadTex - 0.5) * 0.55) * 0.10;
                     float base1 = texture2D(uCloudBaseTex, uv1 + warp).r;
                     float base2 = texture2D(uCloudBaseTex, uv1 * 2.13 + vec2(0.37, 0.71) + warp * 0.5).r;
                     float baseTex = mix(base1, base2, 0.35);
-                    float broadTex = texture2D(uCloudBaseTex, uv1 * 0.45 + vec2(0.31, 0.17)).r;
 
                     float eroded = baseTex - (1.0 - wispyTex) * 0.14;
                     float clearThreshold = mix(0.64, 0.24, uCoverage);
@@ -1070,11 +1070,12 @@ class HimalayanGlRenderer(private val context: Context) {
 
                     float baseAlpha = mix(clearCloud * 0.52, precipCloud * 0.94, uOvercast) * skyMask;
 
-                    float cirrusMask = smoothstep(0.45, 0.82, vUv.y);
-                    float cirrus = smoothstep(0.54, 0.74, wispyTex);
-                    float cirrusAlpha = cirrus * cirrusMask * 0.24 * uCoverage;
+                    float cirrusMask = smoothstep(0.45, 0.86, vUv.y);
+                    float cirrus = smoothstep(0.52, 0.74, wispyTex);
+                    float cirrusAlpha = cirrus * cirrusMask * 0.26 * uCoverage;
 
-                    float clearShade = clamp(0.76 + 0.24 * (baseTex - (1.0 - wispyTex) * 0.16), 0.76, 1.0);
+                    float verticalGrad = smoothstep(0.30, 0.85, vUv.y);
+                    float clearShade = clamp(0.70 + 0.18 * baseTex + 0.12 * verticalGrad - (1.0 - wispyTex) * 0.10, 0.70, 1.0);
                     float precipShade = clamp(0.56 + 0.44 * (baseTex - (1.0 - wispyTex) * 0.20), 0.56, 1.0);
                     float shade = mix(clearShade, precipShade, uOvercast);
                     float horizonMix = (1.0 - smoothstep(0.30, 0.78, vUv.y)) * 0.45 * (1.0 - uOvercast * 0.80);
