@@ -20,6 +20,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var skyProgram = 0
     private var solidProgram = 0
     private var snowProgram = 0
+    private var bgTexProgram = 0
     private var discProgram = 0
     private var moonProgram = 0
     private var moonDrawLogged = false
@@ -31,6 +32,8 @@ class HimalayanGlRenderer(private val context: Context) {
     private var cloudBaseTexId = 0
     private var cloudWispyTexId = 0
     private var cloudLutTexId = 0
+    private val snowBgTexIds = IntArray(4)
+    private val snowBgAspects = FloatArray(4) { 1f }
     private var fboId = 0
     private var fboTexId = 0
     private var fboWidth = 0
@@ -150,6 +153,7 @@ class HimalayanGlRenderer(private val context: Context) {
         skyProgram = createProgram(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER)
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         snowProgram = createProgram(SNOW_VERTEX_SHADER, SNOW_FRAGMENT_SHADER)
+        bgTexProgram = createProgram(BG_TEX_VERTEX_SHADER, BG_TEX_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
         moonProgram = createProgram(DISC_VERTEX_SHADER, MOON_FRAGMENT_SHADER)
         moonDrawLogged = false
@@ -194,6 +198,7 @@ class HimalayanGlRenderer(private val context: Context) {
         cloudBaseTexId = loadRepeatingTexture(R.drawable.cloud_base)
         cloudWispyTexId = loadRepeatingTexture(R.drawable.cloud_wispy)
         cloudLutTexId = loadClampedLutTexture(R.drawable.cloud_lut)
+        loadSnowBgTextures()
     }
 
     private fun releaseCloudTextures() {
@@ -427,6 +432,13 @@ class HimalayanGlRenderer(private val context: Context) {
         snowDt: Float
     ) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+        if (weather.effectType == WeatherEffectType.SNOW && snowBgTexIds[0] != 0) {
+            val bgIdx = ((elapsedSec / 30f).toInt() % snowBgTexIds.size).coerceIn(0, snowBgTexIds.size - 1)
+            drawSnowBackground(snowBgTexIds[bgIdx], snowBgAspects[bgIdx], state.isNight)
+            drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec, snowDt)
+            return
+        }
 
         drawSky(state.skyTop, state.skyMid, state.skyBottom)
 
@@ -1035,6 +1047,64 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(phaseHandle)
     }
 
+    private fun loadSnowBgTextures() {
+        val resIds = intArrayOf(
+            R.drawable.snow_bg_1,
+            R.drawable.snow_bg_2,
+            R.drawable.snow_bg_3,
+            R.drawable.snow_bg_4
+        )
+        for (i in resIds.indices) {
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            val bmp = BitmapFactory.decodeResource(context.resources, resIds[i], opts) ?: continue
+            snowBgAspects[i] = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            bmp.recycle()
+            snowBgTexIds[i] = tex[0]
+        }
+    }
+
+    private fun drawSnowBackground(texId: Int, texAspect: Float, isNight: Boolean) {
+        if (bgTexProgram == 0 || texId == 0) return
+        val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+        var scaleX = 1f
+        var scaleY = 1f
+        if (screenAspect > texAspect) {
+            scaleY = texAspect / screenAspect
+        } else {
+            scaleX = screenAspect / texAspect
+        }
+
+        GLES20.glUseProgram(bgTexProgram)
+        val posHandle = GLES20.glGetAttribLocation(bgTexProgram, "aPosition")
+        val texHandle = GLES20.glGetUniformLocation(bgTexProgram, "uTex")
+        val uvScaleHandle = GLES20.glGetUniformLocation(bgTexProgram, "uUvScale")
+        val tintHandle = GLES20.glGetUniformLocation(bgTexProgram, "uTint")
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glUniform1i(texHandle, 0)
+        GLES20.glUniform2f(uvScaleHandle, scaleX, scaleY)
+        if (isNight) {
+            GLES20.glUniform3f(tintHandle, 0.42f, 0.48f, 0.60f)
+        } else {
+            GLES20.glUniform3f(tintHandle, 1.0f, 1.0f, 1.0f)
+        }
+
+        fullScreenQuadBuffer.position(0)
+        GLES20.glEnableVertexAttribArray(posHandle)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, fullScreenQuadBuffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(posHandle)
+    }
+
     private fun drawSky(top: RgbColor, mid: RgbColor, bottom: RgbColor) {
         GLES20.glUseProgram(skyProgram)
         val posHandle = GLES20.glGetAttribLocation(skyProgram, "aPosition")
@@ -1270,6 +1340,28 @@ class HimalayanGlRenderer(private val context: Context) {
                 vec3 lower = mix(uBottomColor, uMidColor, smoothstep(0.0, 0.52, f));
                 vec3 col = mix(lower, uTopColor, smoothstep(0.42, 1.0, f));
                 gl_FragColor = vec4(col, 1.0);
+            }
+        """
+
+        private const val BG_TEX_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            uniform vec2 uUvScale;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                vec2 uv = vec2(aPosition.x * 0.5 + 0.5, 0.5 - aPosition.y * 0.5);
+                vUv = (uv - 0.5) * uUvScale + 0.5;
+            }
+        """
+
+        private const val BG_TEX_FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform sampler2D uTex;
+            uniform vec3 uTint;
+            varying vec2 vUv;
+            void main() {
+                vec4 c = texture2D(uTex, vUv);
+                gl_FragColor = vec4(c.rgb * uTint, 1.0);
             }
         """
 
