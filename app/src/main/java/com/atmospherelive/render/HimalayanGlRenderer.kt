@@ -21,6 +21,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var solidProgram = 0
     private var rainProgram = 0
     private var fogProgram = 0
+    private var mountainProgram = 0
     private var snowProgram = 0
     private var bgTexProgram = 0
     private var discProgram = 0
@@ -63,17 +64,16 @@ class HimalayanGlRenderer(private val context: Context) {
         )
     )
 
-    private val farMountainBuffer = buildMountainStrip(
-        baseY = -1.0f,
-        heights = floatArrayOf(0.08f, 0.24f, 0.14f, 0.34f, 0.20f, 0.30f, 0.10f, 0.22f, 0.05f)
+    private val mountainSegments = 64
+    private val mountainVertexCount = (mountainSegments + 1) * 2
+    private val farMountainBuffer = buildProceduralMountainStrip(
+        baseY = -1.0f, minH = 0.06f, maxH = 0.42f, seed = 1.7f, segments = mountainSegments
     )
-    private val midMountainBuffer = buildMountainStrip(
-        baseY = -1.0f,
-        heights = floatArrayOf(-0.08f, 0.06f, -0.02f, 0.14f, 0.02f, 0.10f, -0.06f, 0.04f, -0.10f)
+    private val midMountainBuffer = buildProceduralMountainStrip(
+        baseY = -1.0f, minH = -0.18f, maxH = 0.18f, seed = 4.3f, segments = mountainSegments
     )
-    private val nearMountainBuffer = buildMountainStrip(
-        baseY = -1.0f,
-        heights = floatArrayOf(-0.26f, -0.14f, -0.22f, -0.08f, -0.18f, -0.12f, -0.28f)
+    private val nearMountainBuffer = buildProceduralMountainStrip(
+        baseY = -1.0f, minH = -0.44f, maxH = -0.06f, seed = 8.9f, segments = mountainSegments
     )
 
     private val starCoords = FloatArray(80 * 2) { i ->
@@ -158,6 +158,7 @@ class HimalayanGlRenderer(private val context: Context) {
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         rainProgram = createProgram(RAIN_VERTEX_SHADER, RAIN_FRAGMENT_SHADER)
         fogProgram = createProgram(FOG_VERTEX_SHADER, FOG_FRAGMENT_SHADER)
+        mountainProgram = createProgram(MOUNTAIN_VERTEX_SHADER, MOUNTAIN_FRAGMENT_SHADER)
         snowProgram = createProgram(SNOW_VERTEX_SHADER, SNOW_FRAGMENT_SHADER)
         bgTexProgram = createProgram(BG_TEX_VERTEX_SHADER, BG_TEX_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
@@ -499,15 +500,15 @@ class HimalayanGlRenderer(private val context: Context) {
             smoothedFogDensity + (weather.fogDensity - smoothedFogDensity) * fogBlend
         }
 
-        drawMountainLayer(farMountainBuffer, 18, state.farMountain)
+        drawMountainLayer(farMountainBuffer, mountainVertexCount, state.farMountain, state, weather, snowLine = 0.62f)
         if (smoothedFogDensity > 0.02f) {
             drawFogPass(state, weather, smoothedFogDensity * 0.45f, bandCenter = 0.38f, bandSpread = 0.32f, elapsedSec = elapsedSec * 0.008f)
         }
-        drawMountainLayer(midMountainBuffer, 18, state.midMountain)
+        drawMountainLayer(midMountainBuffer, mountainVertexCount, state.midMountain, state, weather, snowLine = 0.72f)
         if (smoothedFogDensity > 0.02f) {
             drawFogPass(state, weather, smoothedFogDensity * 0.55f, bandCenter = 0.28f, bandSpread = 0.28f, elapsedSec = elapsedSec * 0.012f)
         }
-        drawMountainLayer(nearMountainBuffer, 14, state.nearMountain)
+        drawMountainLayer(nearMountainBuffer, mountainVertexCount, state.nearMountain, state, weather, snowLine = 0.82f)
 
         if (smoothedFogDensity > 0.02f) {
             drawFogPass(state, weather, smoothedFogDensity * 0.65f, bandCenter = 0.16f, bandSpread = 0.24f, elapsedSec = elapsedSec * 0.016f)
@@ -1232,29 +1233,83 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(posHandle)
     }
 
-    private fun drawMountainLayer(buffer: FloatBuffer, vertexCount: Int, color: RgbColor) {
-        GLES20.glUseProgram(solidProgram)
-        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
-        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
+    private fun drawMountainLayer(
+        buffer: FloatBuffer,
+        vertexCount: Int,
+        color: RgbColor,
+        state: DayNightState,
+        weather: WeatherRenderState,
+        snowLine: Float
+    ) {
+        if (mountainProgram == 0) return
+        GLES20.glUseProgram(mountainProgram)
+        val posHandle = GLES20.glGetAttribLocation(mountainProgram, "aPosition")
+        val heightHandle = GLES20.glGetAttribLocation(mountainProgram, "aNormHeight")
+        val slopeHandle = GLES20.glGetAttribLocation(mountainProgram, "aSlope")
+        val baseColorHandle = GLES20.glGetUniformLocation(mountainProgram, "uBaseColor")
+        val snowColorHandle = GLES20.glGetUniformLocation(mountainProgram, "uSnowColor")
+        val sunDirHandle = GLES20.glGetUniformLocation(mountainProgram, "uSunDir")
+        val snowLineHandle = GLES20.glGetUniformLocation(mountainProgram, "uSnowLine")
+        val snowBoostHandle = GLES20.glGetUniformLocation(mountainProgram, "uSnowBoost")
 
         buffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, buffer)
-        GLES20.glUniform4f(colorHandle, color.r, color.g, color.b, 1f)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 16, buffer)
+
+        buffer.position(2)
+        GLES20.glEnableVertexAttribArray(heightHandle)
+        GLES20.glVertexAttribPointer(heightHandle, 1, GLES20.GL_FLOAT, false, 16, buffer)
+
+        buffer.position(3)
+        GLES20.glEnableVertexAttribArray(slopeHandle)
+        GLES20.glVertexAttribPointer(slopeHandle, 1, GLES20.GL_FLOAT, false, 16, buffer)
+
+        val sunLen = kotlin.math.sqrt(state.sunX * state.sunX + state.sunY * state.sunY).coerceAtLeast(0.001f)
+        val snowBoost = if (weather.effectType == WeatherEffectType.SNOW) (weather.snowIntensity * 0.20f).coerceIn(0f, 0.20f) else 0f
+        val isNight = state.phase == DayPhase.NIGHT
+        val snowR = if (isNight) 0.45f else 0.92f
+        val snowG = if (isNight) 0.52f else 0.95f
+        val snowB = if (isNight) 0.65f else 0.99f
+
+        GLES20.glUniform3f(baseColorHandle, color.r, color.g, color.b)
+        GLES20.glUniform3f(snowColorHandle, snowR, snowG, snowB)
+        GLES20.glUniform2f(sunDirHandle, state.sunX / sunLen, state.sunY / sunLen)
+        GLES20.glUniform1f(snowLineHandle, snowLine)
+        GLES20.glUniform1f(snowBoostHandle, snowBoost)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, vertexCount)
+
         GLES20.glDisableVertexAttribArray(posHandle)
+        GLES20.glDisableVertexAttribArray(heightHandle)
+        GLES20.glDisableVertexAttribArray(slopeHandle)
     }
 
-    private fun buildMountainStrip(baseY: Float, heights: FloatArray): FloatBuffer {
-        val floats = FloatArray(heights.size * 4)
-        val stepX = 2.0f / (heights.size - 1)
+    private fun buildProceduralMountainStrip(
+        baseY: Float,
+        minH: Float,
+        maxH: Float,
+        seed: Float,
+        segments: Int
+    ): FloatBuffer {
+        val heights = generateMountainHeights(minH, maxH, seed, segments)
+        val floats = FloatArray(heights.size * 8)
+        val stepX = 2.0f / segments
+        val span = (maxH - minH).coerceAtLeast(0.001f)
         for (i in heights.indices) {
             val x = -1.0f + i * stepX
-            val idx = i * 4
+            val h = heights[i]
+            val normH = ((h - minH) / span).coerceIn(0f, 1f)
+            val prevH = heights[(i - 1).coerceAtLeast(0)]
+            val nextH = heights[(i + 1).coerceAtMost(heights.lastIndex)]
+            val slope = ((nextH - prevH) / (2f * stepX)).coerceIn(-1f, 1f)
+            val idx = i * 8
             floats[idx] = x
-            floats[idx + 1] = heights[i]
-            floats[idx + 2] = x
-            floats[idx + 3] = baseY
+            floats[idx + 1] = h
+            floats[idx + 2] = normH
+            floats[idx + 3] = slope
+            floats[idx + 4] = x
+            floats[idx + 5] = baseY
+            floats[idx + 6] = 0f
+            floats[idx + 7] = 0f
         }
         return createFloatBuffer(floats)
     }
@@ -1310,6 +1365,25 @@ class HimalayanGlRenderer(private val context: Context) {
 
         internal fun shouldShowMoon(state: DayNightState, weather: WeatherRenderState): Boolean {
             return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
+        }
+
+        internal fun generateMountainHeights(
+            minH: Float,
+            maxH: Float,
+            seed: Float,
+            segments: Int = 64
+        ): FloatArray {
+            val count = segments.coerceAtLeast(8) + 1
+            val heights = FloatArray(count)
+            for (i in 0 until count) {
+                val t = i.toFloat() / (count - 1).toFloat()
+                val n1 = kotlin.math.sin(t * 7.2f + seed) * 0.5f + 0.5f
+                val n2 = kotlin.math.sin(t * 16.5f + seed * 2.1f) * 0.5f + 0.5f
+                val n3 = kotlin.math.sin(t * 37.0f + seed * 3.7f) * 0.5f + 0.5f
+                val ridge = (n1 * 0.58f + n2 * 0.28f + n3 * 0.14f).coerceIn(0f, 1f)
+                heights[i] = minH + ridge * (maxH - minH)
+            }
+            return heights
         }
 
         internal fun moonCosPhase(illumination: Float): Float =
@@ -1852,6 +1926,50 @@ class HimalayanGlRenderer(private val context: Context) {
                 float along = 1.0 - smoothstep(0.0, 0.85, vUv.y);
                 float alpha = across * along * 0.12;
                 gl_FragColor = vec4(0.85, 0.92, 1.0, alpha);
+            }
+        """
+
+        private const val MOUNTAIN_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            attribute float aNormHeight;
+            attribute float aSlope;
+            varying vec2 vPos;
+            varying float vNormHeight;
+            varying float vSlope;
+            void main() {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                vPos = aPosition;
+                vNormHeight = aNormHeight;
+                vSlope = aSlope;
+            }
+        """
+
+        private const val MOUNTAIN_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vPos;
+            varying float vNormHeight;
+            varying float vSlope;
+            uniform vec3 uBaseColor;
+            uniform vec3 uSnowColor;
+            uniform vec2 uSunDir;
+            uniform float uSnowLine;
+            uniform float uSnowBoost;
+
+            float mHash(vec2 p) {
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+
+            void main() {
+                float sunLit = clamp(0.55 + 0.45 * (vSlope * uSunDir.x + 0.30 * uSunDir.y), 0.20, 1.0);
+                float rock = mHash(floor(vPos * 90.0)) * 0.07 - 0.035;
+                float depthShade = mix(0.68, 1.05, vNormHeight);
+                float snowMask = smoothstep(uSnowLine - uSnowBoost, uSnowLine + 0.18 - uSnowBoost, vNormHeight + rock * 0.8) * (0.65 + 0.35 * sunLit);
+                vec3 rockCol = uBaseColor * depthShade * sunLit + vec3(rock);
+                vec3 snowCol = uSnowColor * (0.72 + 0.28 * sunLit);
+                vec3 finalCol = mix(rockCol, snowCol, clamp(snowMask, 0.0, 0.88));
+                gl_FragColor = vec4(finalCol, 1.0);
             }
         """
 

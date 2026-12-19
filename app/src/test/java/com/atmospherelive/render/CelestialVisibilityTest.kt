@@ -430,4 +430,14 @@ class CelestialVisibilityTest {
         assertEquals(-1.0f, HimalayanGlRenderer.moonCosPhase(-0.2f), 0.001f)
         assertEquals(1.0f, HimalayanGlRenderer.moonCosPhase(1.5f), 0.001f)
     }
+
+    @Test
+    fun generateMountainHeightsStaysWithinBoundsAndIsDeterministic() {
+        val h1 = HimalayanGlRenderer.generateMountainHeights(minH = 0.06f, maxH = 0.42f, seed = 1.7f, segments = 64)
+        val h2 = HimalayanGlRenderer.generateMountainHeights(minH = 0.06f, maxH = 0.42f, seed = 1.7f, segments = 64)
+        assertEquals(65, h1.size)
+        assertTrue(h1.contentEquals(h2))
+        assertTrue(h1.all { it in 0.06f..0.42f })
+        assertTrue(h1.maxOrNull()!! > h1.minOrNull()!! + 0.15f)
+    }
 }
