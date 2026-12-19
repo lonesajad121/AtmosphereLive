@@ -1444,6 +1444,7 @@ class HimalayanGlRenderer(private val context: Context) {
         internal fun cloudPaletteForPhase(phase: DayPhase): CloudPalette = when (phase) {
             DayPhase.DAWN -> CloudPalette(1.000f, 0.831f, 0.722f, 0.780f, 0.576f, 0.588f, 0.369f, 0.329f, 0.459f)
             DayPhase.SUNRISE -> CloudPalette(1.000f, 0.886f, 0.722f, 0.902f, 0.702f, 0.604f, 0.478f, 0.416f, 0.525f)
+            DayPhase.GOLDEN_HOUR -> CloudPalette(0.950f, 0.540f, 0.400f, 0.560f, 0.470f, 0.590f, 0.230f, 0.280f, 0.420f)
             DayPhase.SUNSET -> CloudPalette(1.000f, 0.788f, 0.600f, 0.859f, 0.549f, 0.478f, 0.412f, 0.325f, 0.451f)
             DayPhase.TWILIGHT -> CloudPalette(0.651f, 0.525f, 0.510f, 0.471f, 0.400f, 0.459f, 0.263f, 0.255f, 0.341f)
             DayPhase.NIGHT -> CloudPalette(0.341f, 0.388f, 0.522f, 0.239f, 0.278f, 0.388f, 0.149f, 0.180f, 0.259f)
