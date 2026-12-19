@@ -26,7 +26,7 @@ object OpenMeteoParser {
             val hourlyList = parseHourlyForecast(root.optJSONObject("hourly"))
 
             WeatherData(
-                condition = mapWmoCode(wmoCode),
+                condition = resolveCondition(wmoCode, precip, clouds),
                 temperatureC = temp,
                 relativeHumidity = humidity,
                 windSpeedKmh = wind,
@@ -77,7 +77,7 @@ object OpenMeteoParser {
                     relativeHumidity = hum,
                     precipitationMm = p,
                     precipitationProbability = pp,
-                    condition = mapWmoCode(c),
+                    condition = resolveCondition(c, p, cl),
                     cloudCoverPercent = cl,
                     windSpeedKmh = ws,
                     windDirectionDeg = wd
@@ -85,6 +85,17 @@ object OpenMeteoParser {
             )
         }
         return result
+    }
+
+    fun resolveCondition(wmoCode: Int, precipitationMm: Double, cloudCoverPercent: Int): WeatherCondition {
+        if (wmoCode in setOf(51, 53, 80) && precipitationMm < 0.6) {
+            return when {
+                cloudCoverPercent >= 65 -> WeatherCondition.CLOUDY
+                cloudCoverPercent >= 25 -> WeatherCondition.PARTLY_CLOUDY
+                else -> WeatherCondition.CLEAR
+            }
+        }
+        return mapWmoCode(wmoCode)
     }
 
     fun mapWmoCode(code: Int): WeatherCondition = when (code) {

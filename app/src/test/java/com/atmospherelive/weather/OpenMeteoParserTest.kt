@@ -48,4 +48,12 @@ class OpenMeteoParserTest {
         assertEquals(WeatherCondition.THUNDERSTORM, OpenMeteoParser.mapWmoCode(95))
         assertEquals(WeatherCondition.CLEAR, OpenMeteoParser.mapWmoCode(999))
     }
+
+    @Test
+    fun resolveCondition_filtersLightDrizzleBelowThreshold() {
+        assertEquals(WeatherCondition.CLOUDY, OpenMeteoParser.resolveCondition(80, 0.4, 90))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, OpenMeteoParser.resolveCondition(51, 0.1, 45))
+        assertEquals(WeatherCondition.RAIN, OpenMeteoParser.resolveCondition(80, 0.8, 90))
+        assertEquals(WeatherCondition.RAIN, OpenMeteoParser.resolveCondition(61, 0.4, 90))
+    }
 }
