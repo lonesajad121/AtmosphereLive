@@ -34,6 +34,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var cloudBaseTexId = 0
     private var cloudWispyTexId = 0
     private var cloudLutTexId = 0
+    private var moonTexId = 0
     private val snowBgTexIds = IntArray(4)
     private val snowBgAspects = FloatArray(4) { 1f }
     private var fboId = 0
@@ -203,6 +204,7 @@ class HimalayanGlRenderer(private val context: Context) {
         cloudBaseTexId = loadRepeatingTexture(R.drawable.cloud_base)
         cloudWispyTexId = loadRepeatingTexture(R.drawable.cloud_wispy)
         cloudLutTexId = loadClampedLutTexture(R.drawable.cloud_lut)
+        moonTexId = loadClampedLutTexture(R.drawable.moon_surface)
         loadSnowBgTextures()
     }
 
@@ -899,6 +901,11 @@ class HimalayanGlRenderer(private val context: Context) {
         val aspectHandle = GLES20.glGetUniformLocation(moonProgram, "uAspect")
         val illumHandle = GLES20.glGetUniformLocation(moonProgram, "uIllumination")
         val waxingHandle = GLES20.glGetUniformLocation(moonProgram, "uWaxing")
+        val texHandle = GLES20.glGetUniformLocation(moonProgram, "uMoonTex")
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, moonTexId)
+        GLES20.glUniform1i(texHandle, 0)
 
         moonBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
@@ -1856,55 +1863,26 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform float uAspect;
             uniform float uIllumination;
             uniform float uWaxing;
-
-            float moonHash(vec2 p) {
-                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-                p3 += dot(p3, p3.yzx + 33.33);
-                return fract((p3.x + p3.y) * p3.z);
-            }
-
-            float moonNoise(vec2 p) {
-                vec2 i = floor(p);
-                vec2 f = fract(p);
-                vec2 u = f * f * (3.0 - 2.0 * f);
-                return mix(
-                    mix(moonHash(i + vec2(0.0, 0.0)), moonHash(i + vec2(1.0, 0.0)), u.x),
-                    mix(moonHash(i + vec2(0.0, 1.0)), moonHash(i + vec2(1.0, 1.0)), u.x),
-                    u.y
-                );
-            }
+            uniform sampler2D uMoonTex;
 
             void main() {
                 vec2 p = vec2((vPos.x - uCenter.x) * uAspect, vPos.y - uCenter.y) / max(uRadius, 0.0001);
                 float r2 = dot(p, p);
                 if (r2 > 1.0) discard;
                 float r = sqrt(r2);
-                float edge = 1.0 - smoothstep(0.88, 1.0, r);
+                float edge = 1.0 - smoothstep(0.92, 1.0, r);
                 float z = sqrt(max(0.0, 1.0 - r2));
                 float k = clamp(uIllumination, 0.0, 1.0);
                 float cosPhase = 2.0 * k - 1.0;
                 float sinPhase = sqrt(max(0.0, 1.0 - cosPhase * cosPhase)) * uWaxing;
+                float sunDot = p.x * sinPhase + z * cosPhase;
+                float lit = smoothstep(-0.08, 0.14, sunDot);
 
-                vec2 mUv = p / (0.60 + 0.40 * z);
-                float mariaBase = moonNoise(mUv * 2.4 + vec2(1.7, 0.9)) * 0.65
-                                + moonNoise(mUv * 5.2 + vec2(3.1, 2.3)) * 0.35;
-                float maria = smoothstep(0.40, 0.64, mariaBase);
-
-                float h0 = moonNoise(mUv * 9.5 + vec2(4.1, 2.9));
-                float hx = moonNoise((mUv + vec2(0.04, 0.0)) * 9.5 + vec2(4.1, 2.9));
-                float hy = moonNoise((mUv + vec2(0.0, 0.04)) * 9.5 + vec2(4.1, 2.9));
-                float micro = moonNoise(mUv * 20.0) * 0.10;
-
-                vec3 normal = normalize(vec3(p.x + (h0 - hx) * 1.4, p.y + (h0 - hy) * 1.4, z));
-                vec3 sunVec = normalize(vec3(sinPhase, 0.12, cosPhase));
-                float sunDot = dot(normal, sunVec);
-                float lit = smoothstep(-0.06, 0.16, sunDot);
-
-                float albedo = clamp(mix(0.94, 0.42, maria) - micro + (h0 - 0.5) * 0.18, 0.30, 0.98);
-                vec3 litColor = vec3(albedo * 0.96, albedo * 0.97, albedo);
-                vec3 darkColor = vec3(0.08, 0.10, 0.15);
-                vec3 moonCol = mix(darkColor, litColor, lit);
-                float alpha = edge * mix(0.35, 1.0, lit);
+                vec2 texUv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+                vec3 texCol = texture2D(uMoonTex, texUv).rgb;
+                vec3 darkCol = texCol * 0.12 + vec3(0.04, 0.05, 0.08);
+                vec3 moonCol = mix(darkCol, texCol, lit);
+                float alpha = edge * mix(0.45, 1.0, lit);
                 gl_FragColor = vec4(moonCol, alpha);
             }
         """
