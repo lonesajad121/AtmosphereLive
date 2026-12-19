@@ -434,8 +434,16 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
         if (weather.effectType == WeatherEffectType.SNOW && snowBgTexIds[0] != 0) {
-            val bgIdx = ((elapsedSec / 30f).toInt() % snowBgTexIds.size).coerceIn(0, snowBgTexIds.size - 1)
-            drawSnowBackground(snowBgTexIds[bgIdx], snowBgAspects[bgIdx], state.phase == DayPhase.NIGHT)
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val rot = advanceSnowBgRotation(nowMs, snowBgTexIds.size)
+            if (rot.blendAlpha < 1f && rot.prevIndex != rot.currentIndex) {
+                drawSnowBackground(snowBgTexIds[rot.prevIndex], snowBgAspects[rot.prevIndex], state.phase == DayPhase.NIGHT, 1f)
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                drawSnowBackground(snowBgTexIds[rot.currentIndex], snowBgAspects[rot.currentIndex], state.phase == DayPhase.NIGHT, rot.blendAlpha)
+            } else {
+                drawSnowBackground(snowBgTexIds[rot.currentIndex], snowBgAspects[rot.currentIndex], state.phase == DayPhase.NIGHT, 1f)
+            }
             drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec, snowDt)
             return
         }
@@ -1071,7 +1079,7 @@ class HimalayanGlRenderer(private val context: Context) {
         }
     }
 
-    private fun drawSnowBackground(texId: Int, texAspect: Float, isNight: Boolean) {
+    private fun drawSnowBackground(texId: Int, texAspect: Float, isNight: Boolean, alpha: Float = 1f) {
         if (bgTexProgram == 0 || texId == 0) return
         val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
         var scaleX = 1f
@@ -1087,6 +1095,7 @@ class HimalayanGlRenderer(private val context: Context) {
         val texHandle = GLES20.glGetUniformLocation(bgTexProgram, "uTex")
         val uvScaleHandle = GLES20.glGetUniformLocation(bgTexProgram, "uUvScale")
         val tintHandle = GLES20.glGetUniformLocation(bgTexProgram, "uTint")
+        val alphaHandle = GLES20.glGetUniformLocation(bgTexProgram, "uAlpha")
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
@@ -1097,6 +1106,7 @@ class HimalayanGlRenderer(private val context: Context) {
         } else {
             GLES20.glUniform3f(tintHandle, 1.0f, 1.0f, 1.0f)
         }
+        GLES20.glUniform1f(alphaHandle, alpha)
 
         discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
@@ -1236,6 +1246,63 @@ class HimalayanGlRenderer(private val context: Context) {
             return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
         }
 
+        internal const val SNOW_BG_ROTATION_INTERVAL_MS = 15 * 60 * 1000L
+        internal const val SNOW_BG_CROSSFADE_MS = 1500L
+
+        internal data class SnowBgRotationState(
+            val currentIndex: Int = 0,
+            val prevIndex: Int = 0,
+            val lastSwitchMs: Long = 0L,
+            val transitionStartMs: Long = 0L,
+            val blendAlpha: Float = 1f
+        )
+
+        private var snowBgRotationState = SnowBgRotationState()
+
+        internal fun advanceSnowBgRotation(nowMs: Long, count: Int): SnowBgRotationState {
+            snowBgRotationState = stepSnowBgRotation(snowBgRotationState, nowMs, count)
+            return snowBgRotationState
+        }
+
+        internal fun stepSnowBgRotation(
+            state: SnowBgRotationState,
+            nowMs: Long,
+            count: Int,
+            intervalMs: Long = SNOW_BG_ROTATION_INTERVAL_MS,
+            crossfadeMs: Long = SNOW_BG_CROSSFADE_MS
+        ): SnowBgRotationState {
+            if (count <= 1) return state.copy(currentIndex = 0, prevIndex = 0, blendAlpha = 1f)
+            if (state.lastSwitchMs <= 0L) {
+                return state.copy(lastSwitchMs = nowMs, transitionStartMs = 0L, blendAlpha = 1f)
+            }
+            val elapsedSinceSwitch = (nowMs - state.lastSwitchMs).coerceAtLeast(0L)
+            var current = state.currentIndex.coerceIn(0, count - 1)
+            var prev = state.prevIndex.coerceIn(0, count - 1)
+            var lastSwitch = state.lastSwitchMs
+            var transStart = state.transitionStartMs
+
+            if (elapsedSinceSwitch >= intervalMs) {
+                prev = current
+                current = (current + 1) % count
+                lastSwitch = nowMs
+                transStart = nowMs
+            }
+
+            val alpha = if (transStart > 0L && crossfadeMs > 0L) {
+                ((nowMs - transStart).toFloat() / crossfadeMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+
+            return SnowBgRotationState(
+                currentIndex = current,
+                prevIndex = prev,
+                lastSwitchMs = lastSwitch,
+                transitionStartMs = if (alpha >= 1f) 0L else transStart,
+                blendAlpha = alpha
+            )
+        }
+
         internal fun snowFrameScale(dt: Float): Float {
             return dt.coerceIn(0f, 0.10f) * 60f
         }
@@ -1358,10 +1425,11 @@ class HimalayanGlRenderer(private val context: Context) {
             precision mediump float;
             uniform sampler2D uTex;
             uniform vec3 uTint;
+            uniform float uAlpha;
             varying vec2 vUv;
             void main() {
                 vec4 c = texture2D(uTex, vUv);
-                gl_FragColor = vec4(c.rgb * uTint, 1.0);
+                gl_FragColor = vec4(c.rgb * uTint, uAlpha);
             }
         """
 

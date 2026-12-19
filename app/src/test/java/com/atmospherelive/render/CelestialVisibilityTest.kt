@@ -342,4 +342,47 @@ class CelestialVisibilityTest {
         assertEquals(0.0060f, farSpeed, 0.0001f)
         assertEquals(0.0135f, nearSpeed, 0.0001f)
     }
+
+    @Test
+    fun snowBackgroundRotatesEvery15MinutesSequentiallyWithCrossfade() {
+        val interval = HimalayanGlRenderer.SNOW_BG_ROTATION_INTERVAL_MS
+        assertEquals(15 * 60 * 1000L, interval)
+
+        var state = HimalayanGlRenderer.SnowBgRotationState()
+        val t0 = 100_000L
+
+        // First SNOW frame initializes timer at index 0
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0, 4)
+        assertEquals(0, state.currentIndex)
+        assertEquals(1f, state.blendAlpha, 0.001f)
+
+        // Remains unchanged before 15 minutes (e.g. 14m59s)
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval - 1000L, 4)
+        assertEquals(0, state.currentIndex)
+        assertEquals(1f, state.blendAlpha, 0.001f)
+
+        // At 15 minutes, switches 0 -> 1 with crossfade starting at 0f
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval, 4)
+        assertEquals(1, state.currentIndex)
+        assertEquals(0, state.prevIndex)
+        assertEquals(0f, state.blendAlpha, 0.001f)
+
+        // Halfway through 1.5s crossfade
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval + 750L, 4)
+        assertEquals(1, state.currentIndex)
+        assertEquals(0.5f, state.blendAlpha, 0.01f)
+
+        // Crossfade completes at 1.5s
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval + 1500L, 4)
+        assertEquals(1, state.currentIndex)
+        assertEquals(1f, state.blendAlpha, 0.001f)
+
+        // Sequential rotation: 1 -> 2 -> 3 -> 0
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval * 2, 4)
+        assertEquals(2, state.currentIndex)
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval * 3, 4)
+        assertEquals(3, state.currentIndex)
+        state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval * 4, 4)
+        assertEquals(0, state.currentIndex)
+    }
 }
