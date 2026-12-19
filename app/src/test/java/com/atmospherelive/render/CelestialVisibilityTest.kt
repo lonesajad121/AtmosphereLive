@@ -420,4 +420,14 @@ class CelestialVisibilityTest {
         assertTrue(stormAfternoon.r < afternoon.r)
         assertTrue(stormAfternoon.g < afternoon.g)
     }
+
+    @Test
+    fun moonCosPhaseMatchesIlluminationGeometry() {
+        assertEquals(-1.0f, HimalayanGlRenderer.moonCosPhase(0.0f), 0.001f)
+        assertEquals(0.0f, HimalayanGlRenderer.moonCosPhase(0.5f), 0.001f)
+        assertEquals(0.42f, HimalayanGlRenderer.moonCosPhase(0.71f), 0.001f)
+        assertEquals(1.0f, HimalayanGlRenderer.moonCosPhase(1.0f), 0.001f)
+        assertEquals(-1.0f, HimalayanGlRenderer.moonCosPhase(-0.2f), 0.001f)
+        assertEquals(1.0f, HimalayanGlRenderer.moonCosPhase(1.5f), 0.001f)
+    }
 }

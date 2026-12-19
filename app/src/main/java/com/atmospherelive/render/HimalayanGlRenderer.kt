@@ -1305,6 +1305,9 @@ class HimalayanGlRenderer(private val context: Context) {
             return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
         }
 
+        internal fun moonCosPhase(illumination: Float): Float =
+            2f * illumination.coerceIn(0f, 1f) - 1f
+
         internal fun fogColorForPhase(phase: DayPhase, isThunderstorm: Boolean = false): RgbColor {
             val base = when (phase) {
                 DayPhase.DAWN, DayPhase.MORNING -> RgbColor(0.76f, 0.83f, 0.91f)
@@ -1861,7 +1864,7 @@ class HimalayanGlRenderer(private val context: Context) {
                 float edge = 1.0 - smoothstep(0.88, 1.0, r);
                 float z = sqrt(max(0.0, 1.0 - r2));
                 float k = clamp(uIllumination, 0.0, 1.0);
-                float cosPhase = 1.0 - 2.0 * k;
+                float cosPhase = 2.0 * k - 1.0;
                 float sinPhase = sqrt(max(0.0, 1.0 - cosPhase * cosPhase)) * uWaxing;
                 float sunDot = p.x * sinPhase + z * cosPhase;
                 float lit = smoothstep(-0.08, 0.12, sunDot);
