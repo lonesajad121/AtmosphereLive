@@ -20,6 +20,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var skyProgram = 0
     private var solidProgram = 0
     private var rainProgram = 0
+    private var fogProgram = 0
     private var snowProgram = 0
     private var bgTexProgram = 0
     private var discProgram = 0
@@ -49,6 +50,7 @@ class HimalayanGlRenderer(private val context: Context) {
     private var cloudTimeSec = 0f
     private var smoothedCloudCoverage = -1f
     private var smoothedOvercast = -1f
+    private var smoothedFogDensity = -1f
     private var smoothedWindDirSign = 1f
 
     private val skyBuffer: FloatBuffer = createFloatBuffer(
@@ -154,6 +156,7 @@ class HimalayanGlRenderer(private val context: Context) {
         skyProgram = createProgram(SKY_VERTEX_SHADER, SKY_FRAGMENT_SHADER)
         solidProgram = createProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
         rainProgram = createProgram(RAIN_VERTEX_SHADER, RAIN_FRAGMENT_SHADER)
+        fogProgram = createProgram(FOG_VERTEX_SHADER, FOG_FRAGMENT_SHADER)
         snowProgram = createProgram(SNOW_VERTEX_SHADER, SNOW_FRAGMENT_SHADER)
         bgTexProgram = createProgram(BG_TEX_VERTEX_SHADER, BG_TEX_FRAGMENT_SHADER)
         discProgram = createProgram(DISC_VERTEX_SHADER, DISC_FRAGMENT_SHADER)
@@ -487,12 +490,25 @@ class HimalayanGlRenderer(private val context: Context) {
             drawClouds(state, weather, elapsedSec, dt)
         }
 
+        val fogBlend = (1f - kotlin.math.exp(-2.4f * dt.coerceIn(0f, 0.1f))).coerceIn(0f, 1f)
+        smoothedFogDensity = if (smoothedFogDensity < 0f) {
+            weather.fogDensity
+        } else {
+            smoothedFogDensity + (weather.fogDensity - smoothedFogDensity) * fogBlend
+        }
+
         drawMountainLayer(farMountainBuffer, 18, state.farMountain)
+        if (smoothedFogDensity > 0.02f) {
+            drawFogPass(state, weather, smoothedFogDensity * 0.45f, bandCenter = 0.38f, bandSpread = 0.32f, elapsedSec = elapsedSec * 0.008f)
+        }
         drawMountainLayer(midMountainBuffer, 18, state.midMountain)
+        if (smoothedFogDensity > 0.02f) {
+            drawFogPass(state, weather, smoothedFogDensity * 0.55f, bandCenter = 0.28f, bandSpread = 0.28f, elapsedSec = elapsedSec * 0.012f)
+        }
         drawMountainLayer(nearMountainBuffer, 14, state.nearMountain)
 
-        if (weather.fogDensity > 0.02f) {
-            drawFogOverlay(state, weather.fogDensity)
+        if (smoothedFogDensity > 0.02f) {
+            drawFogPass(state, weather, smoothedFogDensity * 0.65f, bandCenter = 0.16f, bandSpread = 0.24f, elapsedSec = elapsedSec * 0.016f)
         }
 
         if (weather.rainIntensity > 0.02f) {
@@ -904,19 +920,37 @@ class HimalayanGlRenderer(private val context: Context) {
         }
     }
 
-    private fun drawFogOverlay(state: DayNightState, density: Float) {
-        GLES20.glUseProgram(solidProgram)
-        val posHandle = GLES20.glGetAttribLocation(solidProgram, "aPosition")
-        val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
-        val isNight = state.starAlpha > 0.4f
-        val r = if (isNight) 0.15f else 0.80f
-        val g = if (isNight) 0.18f else 0.84f
-        val b = if (isNight) 0.26f else 0.90f
+    private fun drawFogPass(
+        state: DayNightState,
+        weather: WeatherRenderState,
+        density: Float,
+        bandCenter: Float,
+        bandSpread: Float,
+        elapsedSec: Float
+    ) {
+        if (fogProgram == 0) return
+        val fogColor = fogColorForPhase(state.phase, weather.effectType == WeatherEffectType.THUNDERSTORM)
+        GLES20.glUseProgram(fogProgram)
+        val posHandle = GLES20.glGetAttribLocation(fogProgram, "aPosition")
+        val colorHandle = GLES20.glGetUniformLocation(fogProgram, "uFogColor")
+        val densityHandle = GLES20.glGetUniformLocation(fogProgram, "uDensity")
+        val timeHandle = GLES20.glGetUniformLocation(fogProgram, "uTime")
+        val centerHandle = GLES20.glGetUniformLocation(fogProgram, "uBandCenter")
+        val spreadHandle = GLES20.glGetUniformLocation(fogProgram, "uBandSpread")
+        val texHandle = GLES20.glGetUniformLocation(fogProgram, "uCloudWispyTex")
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudWispyTexId)
+        GLES20.glUniform1i(texHandle, 0)
+        GLES20.glUniform3f(colorHandle, fogColor.r, fogColor.g, fogColor.b)
+        GLES20.glUniform1f(densityHandle, density.coerceIn(0f, 0.72f))
+        GLES20.glUniform1f(timeHandle, elapsedSec)
+        GLES20.glUniform1f(centerHandle, bandCenter)
+        GLES20.glUniform1f(spreadHandle, bandSpread)
 
         discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
-        GLES20.glUniform4f(colorHandle, r, g, b, density.coerceIn(0f, 0.70f))
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
@@ -1271,6 +1305,21 @@ class HimalayanGlRenderer(private val context: Context) {
             return state.moonVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
         }
 
+        internal fun fogColorForPhase(phase: DayPhase, isThunderstorm: Boolean = false): RgbColor {
+            val base = when (phase) {
+                DayPhase.DAWN, DayPhase.MORNING -> RgbColor(0.76f, 0.83f, 0.91f)
+                DayPhase.AFTERNOON -> RgbColor(0.82f, 0.86f, 0.91f)
+                DayPhase.SUNSET, DayPhase.EVENING -> RgbColor(0.88f, 0.76f, 0.70f)
+                DayPhase.TWILIGHT -> RgbColor(0.42f, 0.44f, 0.62f)
+                DayPhase.NIGHT -> RgbColor(0.14f, 0.18f, 0.26f)
+            }
+            return if (isThunderstorm) {
+                RgbColor(base.r * 0.55f, base.g * 0.55f, base.b * 0.60f)
+            } else {
+                base
+            }
+        }
+
         internal fun rainLayerCounts(activeTotal: Int): Triple<Int, Int, Int> {
             val total = activeTotal.coerceIn(0, 120)
             val bg = total / 3
@@ -1455,6 +1504,33 @@ class HimalayanGlRenderer(private val context: Context) {
             void main() {
                 vec4 c = texture2D(uTex, vUv);
                 gl_FragColor = vec4(c.rgb * uTint, uAlpha);
+            }
+        """
+
+        private const val FOG_VERTEX_SHADER = """
+            attribute vec2 aPosition;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                vUv = aPosition * 0.5 + 0.5;
+            }
+        """
+
+        private const val FOG_FRAGMENT_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform vec3 uFogColor;
+            uniform float uDensity;
+            uniform float uTime;
+            uniform float uBandCenter;
+            uniform float uBandSpread;
+            uniform sampler2D uCloudWispyTex;
+            void main() {
+                float dy = (vUv.y - uBandCenter) / max(uBandSpread, 0.05);
+                float vert = exp(-dy * dy * 1.8);
+                float mistNoise = texture2D(uCloudWispyTex, vec2(vUv.x * 1.6 + uTime, vUv.y * 2.2)).r;
+                float alpha = clamp(uDensity * vert * (0.55 + 0.45 * mistNoise), 0.0, 0.72);
+                gl_FragColor = vec4(uFogColor, alpha);
             }
         """
 

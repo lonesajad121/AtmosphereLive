@@ -401,4 +401,22 @@ class CelestialVisibilityTest {
         val (bgClamped, midClamped, fgClamped) = HimalayanGlRenderer.rainLayerCounts(200)
         assertEquals(120, bgClamped + midClamped + fgClamped)
     }
+
+    @Test
+    fun fogColorForPhaseDiffersAcrossPhasesAndThunderstorm() {
+        val morning = HimalayanGlRenderer.fogColorForPhase(DayPhase.MORNING)
+        val afternoon = HimalayanGlRenderer.fogColorForPhase(DayPhase.AFTERNOON)
+        val sunset = HimalayanGlRenderer.fogColorForPhase(DayPhase.SUNSET)
+        val twilight = HimalayanGlRenderer.fogColorForPhase(DayPhase.TWILIGHT)
+        val night = HimalayanGlRenderer.fogColorForPhase(DayPhase.NIGHT)
+        val stormAfternoon = HimalayanGlRenderer.fogColorForPhase(DayPhase.AFTERNOON, isThunderstorm = true)
+
+        assertNotEquals(morning, sunset)
+        assertNotEquals(afternoon, twilight)
+        assertNotEquals(twilight, night)
+        assertTrue(sunset.r > sunset.b)
+        assertTrue(night.r < afternoon.r)
+        assertTrue(stormAfternoon.r < afternoon.r)
+        assertTrue(stormAfternoon.g < afternoon.g)
+    }
 }
