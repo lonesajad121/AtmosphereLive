@@ -69,4 +69,13 @@ class WeatherRepositoryTest {
         assertTrue(result.isFromCache)
         assertEquals(WeatherCondition.RAIN, result.condition)
     }
+
+    @Test
+    fun buildOpenMeteoUrl_includesTimezoneAutoAndCoordinates() {
+        val url = WeatherRepository.buildOpenMeteoUrl(34.4671, 74.2865)
+        assertTrue(url.contains("latitude=34.4671"))
+        assertTrue(url.contains("longitude=74.2865"))
+        assertTrue(url.contains("timezone=auto"))
+        assertTrue(url.contains("forecast_days=1"))
+    }
 }
