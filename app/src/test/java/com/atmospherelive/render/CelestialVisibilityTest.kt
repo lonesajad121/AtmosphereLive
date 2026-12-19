@@ -142,11 +142,27 @@ class CelestialVisibilityTest {
         val clear = WeatherRenderState(effectType = WeatherEffectType.NONE, cloudCoverage = 0.1f)
         val partlyCloudy = WeatherRenderState(effectType = WeatherEffectType.CLOUDY, cloudCoverage = 0.45f)
         val fog = WeatherRenderState(effectType = WeatherEffectType.FOG, fogDensity = 0.58f, cloudCoverage = 0.6f)
-        val snow = WeatherRenderState(effectType = WeatherEffectType.SNOW, snowIntensity = 0.7f, cloudCoverage = 0.8f)
         assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(clear), 0.001f)
         assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(partlyCloudy), 0.001f)
         assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(fog), 0.001f)
-        assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(snow), 0.001f)
+    }
+
+    @Test
+    fun snowActivatesOvercastBasedOnIntensity() {
+        val lowSnow = WeatherRenderState(effectType = WeatherEffectType.SNOW, snowIntensity = 0.0f, cloudCoverage = 0.8f)
+        val mediumSnow = WeatherRenderState(effectType = WeatherEffectType.SNOW, snowIntensity = 0.7f, cloudCoverage = 0.8f)
+        val heavySnow = WeatherRenderState(effectType = WeatherEffectType.SNOW, snowIntensity = 1.0f, cloudCoverage = 0.9f)
+
+        val lowOvercast = HimalayanGlRenderer.precipitationOvercastFactor(lowSnow)
+        val mediumOvercast = HimalayanGlRenderer.precipitationOvercastFactor(mediumSnow)
+        val heavyOvercast = HimalayanGlRenderer.precipitationOvercastFactor(heavySnow)
+
+        assertEquals(0.60f, lowOvercast, 0.001f)
+        assertEquals(0.795f, mediumOvercast, 0.001f)
+        assertEquals(0.90f, heavyOvercast, 0.001f)
+        assertTrue(lowOvercast in 0.60f..0.90f)
+        assertTrue(mediumOvercast in 0.60f..0.90f)
+        assertTrue(heavyOvercast in 0.60f..0.90f)
     }
 
     @Test
