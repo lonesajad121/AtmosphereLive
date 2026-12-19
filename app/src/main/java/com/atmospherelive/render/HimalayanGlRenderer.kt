@@ -691,7 +691,12 @@ class HimalayanGlRenderer(private val context: Context) {
         val targetDirSign = windDirectionToHorizontalComponent(weather.windDirectionDeg)
         val dirBlend = (1f - kotlin.math.exp(-1.5f * dt)).coerceIn(0f, 1f)
         smoothedWindDirSign += (targetDirSign - smoothedWindDirSign) * dirBlend
-        val windScale = (weather.windVelocity / 0.15f).coerceIn(0.6f, 2.2f) * smoothedWindDirSign
+        val effectiveDir = if (kotlin.math.abs(smoothedWindDirSign) < 0.35f) {
+            if (smoothedWindDirSign < 0f) -0.35f else 0.35f
+        } else {
+            smoothedWindDirSign
+        }
+        val windScale = (weather.windVelocity / 0.15f).coerceIn(0.6f, 2.2f) * effectiveDir
 
         val isNight = state.starAlpha > 0.4f
         val isWarmSun = !isNight && (
@@ -779,7 +784,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(softnessHandle, 0.25f)
         GLES20.glUniform1f(opacityHandle, 0.42f)
         GLES20.glUniform1f(warpAmpHandle, 0.0f)
-        GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.008f * windScale)
+        GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.018f * windScale)
         drawCloudBand(posHandle, 0.68f, 0.92f, overcast)
 
         // Layer 2: mid_cumulus_back
@@ -791,7 +796,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(softnessHandle, 0.28f)
         GLES20.glUniform1f(opacityHandle, 0.85f)
         GLES20.glUniform1f(warpAmpHandle, 0.06f)
-        GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.015f * windScale)
+        GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.032f * windScale)
         drawCloudBand(posHandle, 0.25f, 0.65f, overcast)
 
         // Layer 3: front_cumulus_main
@@ -803,7 +808,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(softnessHandle, 0.22f)
         GLES20.glUniform1f(opacityHandle, 1.0f)
         GLES20.glUniform1f(warpAmpHandle, 0.08f)
-        GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.024f * windScale)
+        GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.048f * windScale)
         drawCloudBand(posHandle, 0.0f, 0.58f, overcast)
 
         GLES20.glDisableVertexAttribArray(posHandle)
