@@ -1237,6 +1237,14 @@ class HimalayanGlRenderer(private val context: Context) {
         return shader
     }
 
+    internal data class SnowBgRotationState(
+        val currentIndex: Int = 0,
+        val prevIndex: Int = 0,
+        val lastSwitchMs: Long = 0L,
+        val transitionStartMs: Long = 0L,
+        val blendAlpha: Float = 1f
+    )
+
     companion object {
         internal fun shouldShowSun(state: DayNightState, weather: WeatherRenderState): Boolean {
             return state.sunVisible && weather.rainIntensity <= 0.02f && weather.cloudCoverage < 0.85f
@@ -1248,14 +1256,6 @@ class HimalayanGlRenderer(private val context: Context) {
 
         internal const val SNOW_BG_ROTATION_INTERVAL_MS = 15 * 60 * 1000L
         internal const val SNOW_BG_CROSSFADE_MS = 1500L
-
-        internal data class SnowBgRotationState(
-            val currentIndex: Int = 0,
-            val prevIndex: Int = 0,
-            val lastSwitchMs: Long = 0L,
-            val transitionStartMs: Long = 0L,
-            val blendAlpha: Float = 1f
-        )
 
         private var snowBgRotationState = SnowBgRotationState()
 
