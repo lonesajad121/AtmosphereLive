@@ -435,7 +435,7 @@ class HimalayanGlRenderer(private val context: Context) {
 
         if (weather.effectType == WeatherEffectType.SNOW && snowBgTexIds[0] != 0) {
             val bgIdx = ((elapsedSec / 30f).toInt() % snowBgTexIds.size).coerceIn(0, snowBgTexIds.size - 1)
-            drawSnowBackground(snowBgTexIds[bgIdx], snowBgAspects[bgIdx], state.isNight)
+            drawSnowBackground(snowBgTexIds[bgIdx], snowBgAspects[bgIdx], state.phase == DayPhase.NIGHT)
             drawSnow(weather.snowIntensity, weather.windVelocity, elapsedSec, snowDt)
             return
         }
