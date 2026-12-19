@@ -103,15 +103,15 @@ class HimalayanGlRenderer(private val context: Context) {
     private val rainVertices = FloatArray(maxRainDrops * 12)
     private val rainBuffer = createFloatBuffer(rainVertices)
 
-    private val maxSnowFlakes = 90
+    private val maxSnowFlakes = 110
     private val snowX = FloatArray(maxSnowFlakes) { Random.nextFloat() * 2f - 1f }
     private val snowBaseX = FloatArray(maxSnowFlakes)
     private var snowInitialized = false
     private val resetTimingPending = AtomicBoolean(false)
     private val snowDepth = FloatArray(maxSnowFlakes) { i ->
         when {
-            i < (maxSnowFlakes * 0.50f).toInt() -> Random.nextFloat() * 0.45f
-            i < (maxSnowFlakes * 0.85f).toInt() -> 0.45f + Random.nextFloat() * 0.35f
+            i < (maxSnowFlakes * 0.55f).toInt() -> Random.nextFloat() * 0.45f
+            i < (maxSnowFlakes * 0.87f).toInt() -> 0.45f + Random.nextFloat() * 0.35f
             else -> 0.80f + Random.nextFloat() * 0.20f
         }
     }
@@ -122,7 +122,7 @@ class HimalayanGlRenderer(private val context: Context) {
         snowSpeedForDepth(0.006f + Random.nextFloat() * 0.008f, snowDepth[i])
     }
     private val snowPhase = FloatArray(maxSnowFlakes) { Random.nextFloat() * 6.28f }
-    private val snowVertices = FloatArray(maxSnowFlakes * 4)
+    private val snowVertices = FloatArray(maxSnowFlakes * 5)
     private val snowBuffer = createFloatBuffer(snowVertices)
 
     private val cloudX = floatArrayOf(-0.8f, -0.2f, 0.45f, -0.55f, 0.15f, 0.75f)
@@ -993,38 +993,46 @@ class HimalayanGlRenderer(private val context: Context) {
                 snowY[i] = 1.05f
                 snowBaseX[i] = Random.nextFloat() * 2f - 1f
             }
-            snowX[i] = snowBaseX[i] + sin(elapsedSec * 1.8f + snowPhase[i]) * 0.04f
-            val idx = i * 4
+            val swayAmp = 0.03f + 0.025f * snowDepth[i]
+            snowX[i] = snowBaseX[i] + sin(elapsedSec * (1.5f + 0.5f * snowDepth[i]) + snowPhase[i]) * swayAmp
+            val idx = i * 5
             snowVertices[idx] = snowX[i]
             snowVertices[idx + 1] = snowY[i]
             snowVertices[idx + 2] = snowSize[i]
             snowVertices[idx + 3] = snowAlpha[i]
+            snowVertices[idx + 4] = snowPhase[i]
         }
         snowBuffer.clear()
-        snowBuffer.put(snowVertices, 0, activeCount * 4)
+        snowBuffer.put(snowVertices, 0, activeCount * 5)
         snowBuffer.position(0)
 
         GLES20.glUseProgram(snowProgram)
         val posHandle = GLES20.glGetAttribLocation(snowProgram, "aPosition")
         val sizeHandle = GLES20.glGetAttribLocation(snowProgram, "aSize")
         val alphaHandle = GLES20.glGetAttribLocation(snowProgram, "aAlpha")
+        val phaseHandle = GLES20.glGetAttribLocation(snowProgram, "aPhase")
 
         snowBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 16, snowBuffer)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 20, snowBuffer)
 
         snowBuffer.position(2)
         GLES20.glEnableVertexAttribArray(sizeHandle)
-        GLES20.glVertexAttribPointer(sizeHandle, 1, GLES20.GL_FLOAT, false, 16, snowBuffer)
+        GLES20.glVertexAttribPointer(sizeHandle, 1, GLES20.GL_FLOAT, false, 20, snowBuffer)
 
         snowBuffer.position(3)
         GLES20.glEnableVertexAttribArray(alphaHandle)
-        GLES20.glVertexAttribPointer(alphaHandle, 1, GLES20.GL_FLOAT, false, 16, snowBuffer)
+        GLES20.glVertexAttribPointer(alphaHandle, 1, GLES20.GL_FLOAT, false, 20, snowBuffer)
+
+        snowBuffer.position(4)
+        GLES20.glEnableVertexAttribArray(phaseHandle)
+        GLES20.glVertexAttribPointer(phaseHandle, 1, GLES20.GL_FLOAT, false, 20, snowBuffer)
 
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, activeCount)
         GLES20.glDisableVertexAttribArray(posHandle)
         GLES20.glDisableVertexAttribArray(sizeHandle)
         GLES20.glDisableVertexAttribArray(alphaHandle)
+        GLES20.glDisableVertexAttribArray(phaseHandle)
     }
 
     private fun drawSky(top: RgbColor, mid: RgbColor, bottom: RgbColor) {
@@ -1164,17 +1172,17 @@ class HimalayanGlRenderer(private val context: Context) {
 
         internal fun snowSizeForDepth(depth: Float): Float {
             val d = depth.coerceIn(0f, 1f)
-            return 5f + d * 17f
+            return 4.5f + d * 19.5f
         }
 
         internal fun snowAlphaForDepth(depth: Float): Float {
             val d = depth.coerceIn(0f, 1f)
-            return 0.38f + d * 0.52f
+            return 0.28f + d * 0.56f
         }
 
         internal fun snowSpeedForDepth(baseSpeed: Float, depth: Float): Float {
             val d = depth.coerceIn(0f, 1f)
-            return baseSpeed * (0.65f + 0.70f * d)
+            return baseSpeed * (0.60f + 0.75f * d)
         }
 
         internal fun snowInitialBaseX(snowX: Float, elapsedSec: Float, phase: Float): Float {
@@ -1269,23 +1277,29 @@ class HimalayanGlRenderer(private val context: Context) {
             attribute vec2 aPosition;
             attribute float aSize;
             attribute float aAlpha;
+            attribute float aPhase;
             varying float vAlpha;
+            varying float vPhase;
             void main() {
                 gl_Position = vec4(aPosition, 0.0, 1.0);
                 gl_PointSize = aSize;
                 vAlpha = aAlpha;
+                vPhase = aPhase;
             }
         """
 
         private const val SNOW_FRAGMENT_SHADER = """
             precision mediump float;
             varying float vAlpha;
+            varying float vPhase;
             void main() {
                 vec2 p = gl_PointCoord - vec2(0.5, 0.5);
+                float angle = atan(p.y, p.x) + vPhase;
+                float irregular = 0.44 + 0.04 * cos(angle * 3.0) + 0.025 * sin(angle * 5.0);
                 float dist = length(p);
-                if (dist > 0.5) discard;
-                float edge = 1.0 - smoothstep(0.12, 0.5, dist);
-                gl_FragColor = vec4(0.95, 0.97, 1.0, vAlpha * edge);
+                if (dist > irregular) discard;
+                float edge = smoothstep(irregular, 0.08, dist);
+                gl_FragColor = vec4(0.93, 0.96, 1.0, vAlpha * edge);
             }
         """
 

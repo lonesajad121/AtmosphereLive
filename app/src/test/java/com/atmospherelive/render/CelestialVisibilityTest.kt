@@ -324,22 +324,22 @@ class CelestialVisibilityTest {
         val farSize = HimalayanGlRenderer.snowSizeForDepth(0.0f)
         val midSize = HimalayanGlRenderer.snowSizeForDepth(0.5f)
         val nearSize = HimalayanGlRenderer.snowSizeForDepth(1.0f)
-        assertEquals(5f, farSize, 0.001f)
-        assertEquals(13.5f, midSize, 0.001f)
-        assertEquals(22f, nearSize, 0.001f)
-        assertEquals(5f, HimalayanGlRenderer.snowSizeForDepth(-0.5f), 0.001f)
-        assertEquals(22f, HimalayanGlRenderer.snowSizeForDepth(1.5f), 0.001f)
+        assertEquals(4.5f, farSize, 0.001f)
+        assertEquals(14.25f, midSize, 0.001f)
+        assertEquals(24f, nearSize, 0.001f)
+        assertEquals(4.5f, HimalayanGlRenderer.snowSizeForDepth(-0.5f), 0.001f)
+        assertEquals(24f, HimalayanGlRenderer.snowSizeForDepth(1.5f), 0.001f)
 
         val farAlpha = HimalayanGlRenderer.snowAlphaForDepth(0.0f)
         val nearAlpha = HimalayanGlRenderer.snowAlphaForDepth(1.0f)
-        assertEquals(0.38f, farAlpha, 0.001f)
-        assertEquals(0.90f, nearAlpha, 0.001f)
+        assertEquals(0.28f, farAlpha, 0.001f)
+        assertEquals(0.84f, nearAlpha, 0.001f)
 
         val baseSpeed = 0.01f
         val farSpeed = HimalayanGlRenderer.snowSpeedForDepth(baseSpeed, 0.0f)
         val nearSpeed = HimalayanGlRenderer.snowSpeedForDepth(baseSpeed, 1.0f)
         assertTrue(nearSpeed > farSpeed)
-        assertEquals(0.0065f, farSpeed, 0.0001f)
+        assertEquals(0.0060f, farSpeed, 0.0001f)
         assertEquals(0.0135f, nearSpeed, 0.0001f)
     }
 }
