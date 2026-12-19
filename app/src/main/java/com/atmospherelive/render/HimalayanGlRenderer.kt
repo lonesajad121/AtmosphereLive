@@ -1351,6 +1351,7 @@ class HimalayanGlRenderer(private val context: Context) {
                     float effDensity = mix(uDensity * uCoverage, 0.92, uOvercast);
                     float threshold = mix(0.68, 0.16, clamp(effDensity, 0.0, 1.0));
                     float cloud = smoothstep(threshold, threshold + uSoftness, eroded);
+                    cloud = mix(cloud, max(cloud, 0.78 + 0.22 * eroded), uOvercast);
 
                     float sunGrad = clamp((baseTex - baseSun) * 2.4 + 0.5, 0.0, 1.0);
                     float thickness = smoothstep(0.2, 0.85, baseTex);

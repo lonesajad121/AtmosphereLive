@@ -286,4 +286,20 @@ class CelestialVisibilityTest {
         assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(partly), 0.001f)
         assertTrue(HimalayanGlRenderer.precipitationOvercastFactor(denseCloudy) > 0.5f)
     }
+
+    @Test
+    fun dayRainProducesStrongerOvercastThanCloudyAndPartlyCloudy() {
+        val partly = WeatherRenderMapper.fromWeatherData(
+            WeatherData(condition = WeatherCondition.PARTLY_CLOUDY, cloudCoverPercent = 45)
+        )
+        val cloudy = WeatherRenderMapper.fromWeatherData(
+            WeatherData(condition = WeatherCondition.CLOUDY, cloudCoverPercent = 80)
+        )
+        val rain = WeatherRenderMapper.fromWeatherData(
+            WeatherData(condition = WeatherCondition.RAIN, cloudCoverPercent = 90, precipitationMm = 3.5)
+        )
+        assertEquals(0f, HimalayanGlRenderer.precipitationOvercastFactor(partly), 0.001f)
+        assertTrue(HimalayanGlRenderer.precipitationOvercastFactor(cloudy) > 0.5f)
+        assertTrue(HimalayanGlRenderer.precipitationOvercastFactor(rain) >= 0.75f)
+    }
 }
