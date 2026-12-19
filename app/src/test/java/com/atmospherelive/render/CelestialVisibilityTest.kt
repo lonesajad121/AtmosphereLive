@@ -385,4 +385,20 @@ class CelestialVisibilityTest {
         state = HimalayanGlRenderer.stepSnowBgRotation(state, t0 + interval * 4, 4)
         assertEquals(0, state.currentIndex)
     }
+
+    @Test
+    fun rainLayerCountsDistributesAcrossThreeLayers() {
+        val (bgFull, midFull, fgFull) = HimalayanGlRenderer.rainLayerCounts(120)
+        assertEquals(40, bgFull)
+        assertEquals(40, midFull)
+        assertEquals(40, fgFull)
+
+        val (bgMin, midMin, fgMin) = HimalayanGlRenderer.rainLayerCounts(12)
+        assertEquals(4, bgMin)
+        assertEquals(4, midMin)
+        assertEquals(4, fgMin)
+
+        val (bgClamped, midClamped, fgClamped) = HimalayanGlRenderer.rainLayerCounts(200)
+        assertEquals(120, bgClamped + midClamped + fgClamped)
+    }
 }
