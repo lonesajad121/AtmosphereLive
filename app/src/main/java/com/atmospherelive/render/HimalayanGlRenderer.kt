@@ -1308,8 +1308,9 @@ class HimalayanGlRenderer(private val context: Context) {
         internal fun fogColorForPhase(phase: DayPhase, isThunderstorm: Boolean = false): RgbColor {
             val base = when (phase) {
                 DayPhase.DAWN, DayPhase.MORNING -> RgbColor(0.76f, 0.83f, 0.91f)
+                DayPhase.SUNRISE -> RgbColor(0.86f, 0.78f, 0.76f)
                 DayPhase.AFTERNOON -> RgbColor(0.82f, 0.86f, 0.91f)
-                DayPhase.SUNSET, DayPhase.EVENING -> RgbColor(0.88f, 0.76f, 0.70f)
+                DayPhase.GOLDEN_HOUR, DayPhase.SUNSET -> RgbColor(0.88f, 0.76f, 0.70f)
                 DayPhase.TWILIGHT -> RgbColor(0.42f, 0.44f, 0.62f)
                 DayPhase.NIGHT -> RgbColor(0.14f, 0.18f, 0.26f)
             }
