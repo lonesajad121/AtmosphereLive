@@ -1858,7 +1858,9 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform float uWaxing;
 
             float moonHash(vec2 p) {
-                return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
             }
 
             float moonNoise(vec2 p) {
@@ -1882,13 +1884,23 @@ class HimalayanGlRenderer(private val context: Context) {
                 float k = clamp(uIllumination, 0.0, 1.0);
                 float cosPhase = 2.0 * k - 1.0;
                 float sinPhase = sqrt(max(0.0, 1.0 - cosPhase * cosPhase)) * uWaxing;
-                float sunDot = p.x * sinPhase + z * cosPhase;
-                float lit = smoothstep(-0.06, 0.14, sunDot);
 
-                vec2 mUv = p / (0.65 + 0.35 * z);
-                float maria = smoothstep(0.36, 0.72, moonNoise(mUv * 1.8 + vec2(1.3, 0.7)));
-                float detail = moonNoise(mUv * 7.5 + vec2(4.1, 2.9)) * 0.14 + moonNoise(mUv * 16.0) * 0.07;
-                float albedo = clamp(mix(0.92, 0.56, maria) - detail, 0.38, 0.96);
+                vec2 mUv = p / (0.60 + 0.40 * z);
+                float mariaBase = moonNoise(mUv * 2.4 + vec2(1.7, 0.9)) * 0.65
+                                + moonNoise(mUv * 5.2 + vec2(3.1, 2.3)) * 0.35;
+                float maria = smoothstep(0.40, 0.64, mariaBase);
+
+                float h0 = moonNoise(mUv * 9.5 + vec2(4.1, 2.9));
+                float hx = moonNoise((mUv + vec2(0.04, 0.0)) * 9.5 + vec2(4.1, 2.9));
+                float hy = moonNoise((mUv + vec2(0.0, 0.04)) * 9.5 + vec2(4.1, 2.9));
+                float micro = moonNoise(mUv * 20.0) * 0.10;
+
+                vec3 normal = normalize(vec3(p.x + (h0 - hx) * 1.4, p.y + (h0 - hy) * 1.4, z));
+                vec3 sunVec = normalize(vec3(sinPhase, 0.12, cosPhase));
+                float sunDot = dot(normal, sunVec);
+                float lit = smoothstep(-0.06, 0.16, sunDot);
+
+                float albedo = clamp(mix(0.94, 0.42, maria) - micro + (h0 - 0.5) * 0.18, 0.30, 0.98);
                 vec3 litColor = vec3(albedo * 0.96, albedo * 0.97, albedo);
                 vec3 darkColor = vec3(0.08, 0.10, 0.15);
                 vec3 moonCol = mix(darkColor, litColor, lit);
