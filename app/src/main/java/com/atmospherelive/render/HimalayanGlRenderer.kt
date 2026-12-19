@@ -969,7 +969,7 @@ class HimalayanGlRenderer(private val context: Context) {
         val activeCount = (maxSnowFlakes * intensity).toInt().coerceIn(10, maxSnowFlakes)
         val frameScale = snowFrameScale(snowDt)
         for (i in 0 until activeCount) {
-            snowY[i] -= snowSpeed[i] * frameScale
+            snowY[i] -= snowSpeed[i] * frameScale * 0.72f
             snowBaseX[i] += windVelocity * 0.008f * frameScale
             if (snowBaseX[i] > 1.08f) {
                 snowBaseX[i] -= 2.16f
@@ -1162,6 +1162,7 @@ class HimalayanGlRenderer(private val context: Context) {
             return when (weather.effectType) {
                 WeatherEffectType.THUNDERSTORM -> 1.0f
                 WeatherEffectType.RAIN -> (0.65f + weather.rainIntensity * 0.30f).coerceIn(0.65f, 0.95f)
+                WeatherEffectType.SNOW -> (0.55f + weather.snowIntensity * 0.35f).coerceIn(0.60f, 0.90f)
                 WeatherEffectType.CLOUDY -> if (weather.cloudCoverage >= 0.60f) {
                     ((weather.cloudCoverage - 0.60f) / 0.40f * 0.55f + 0.35f).coerceIn(0.35f, 0.90f)
                 } else {
