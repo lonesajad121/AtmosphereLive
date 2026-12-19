@@ -1098,9 +1098,9 @@ class HimalayanGlRenderer(private val context: Context) {
             GLES20.glUniform3f(tintHandle, 1.0f, 1.0f, 1.0f)
         }
 
-        fullScreenQuadBuffer.position(0)
+        discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
-        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, fullScreenQuadBuffer)
+        GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
     }
