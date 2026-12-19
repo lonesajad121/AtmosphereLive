@@ -1447,7 +1447,7 @@ class HimalayanGlRenderer(private val context: Context) {
             DayPhase.GOLDEN_HOUR -> CloudPalette(0.950f, 0.540f, 0.400f, 0.560f, 0.470f, 0.590f, 0.230f, 0.280f, 0.420f)
             DayPhase.SUNSET -> CloudPalette(1.000f, 0.788f, 0.600f, 0.859f, 0.549f, 0.478f, 0.412f, 0.325f, 0.451f)
             DayPhase.TWILIGHT -> CloudPalette(0.651f, 0.525f, 0.510f, 0.471f, 0.400f, 0.459f, 0.263f, 0.255f, 0.341f)
-            DayPhase.NIGHT -> CloudPalette(0.341f, 0.388f, 0.522f, 0.239f, 0.278f, 0.388f, 0.149f, 0.180f, 0.259f)
+            DayPhase.NIGHT -> CloudPalette(0.680f, 0.750f, 0.860f, 0.380f, 0.450f, 0.580f, 0.130f, 0.170f, 0.270f)
             else -> CloudPalette(0.976f, 0.984f, 0.996f, 0.851f, 0.890f, 0.941f, 0.580f, 0.678f, 0.788f)
         }
 
@@ -1738,9 +1738,11 @@ class HimalayanGlRenderer(private val context: Context) {
                     if (uUseLut == 1) {
                         col = texture2D(uCloudLutTex, vec2(clamp(lightFactor, 0.002, 0.998), 0.5)).rgb;
                     } else {
-                        col = mix(uShadowColor, uMidtoneColor, smoothstep(0.0, 0.55, lightFactor));
-                        col = mix(col, uHighlightColor, smoothstep(0.50, 1.0, lightFactor));
+                        col = mix(uShadowColor, uMidtoneColor, smoothstep(0.0, 0.52, lightFactor));
+                        col = mix(col, uHighlightColor, smoothstep(0.48, 0.96, lightFactor));
                     }
+                    float rimBoost = pow(lightFactor, 2.2) * 0.18 * (1.0 - uOvercast * 0.7);
+                    col = mix(col, uHighlightColor, clamp(rimBoost, 0.0, 0.25));
                     col = mix(col, uSkyAmbient, (1.0 - lightFactor) * 0.15);
 
                     float alpha = cloud * bandMask * mix(uOpacity, 0.95, uOvercast);
