@@ -1586,24 +1586,31 @@ class HimalayanGlRenderer(private val context: Context) {
                         gl_FragColor = vec4(mix(uMidtoneColor, uHighlightColor, 0.7), alpha);
                         return;
                     }
-                    float wispyTex = texture2D(uCloudWispyTex, uv * 1.45 + vec2(uTime * 0.35 + 0.23, 0.47)).r;
-                    vec2 warp = vec2(wispyTex - 0.5, (wispyTex - 0.5) * 0.5) * uWarpAmp;
+                    float wispyX = texture2D(uCloudWispyTex, uv * 1.45 + vec2(uTime * 0.35 + 0.23, 0.47)).r;
+                    float wispyY = texture2D(uCloudWispyTex, uv * 1.45 + vec2(0.71, uTime * 0.22 + 0.19)).r;
+                    vec2 warp = vec2(wispyX - 0.5, (wispyY - 0.5) * 0.65) * uWarpAmp;
                     float base1 = texture2D(uCloudBaseTex, uv + warp).r;
                     float base2 = texture2D(uCloudBaseTex, uv * 2.13 + vec2(0.37, 0.71)).r;
                     float baseTex = mix(base1, base2, 0.35);
 
                     float baseSun = texture2D(uCloudBaseTex, uv + warp + uSunDir * 0.045).r;
 
-                    float eroded = baseTex - (1.0 - wispyTex) * 0.14;
+                    float bandPos = clamp((vUv.y - vMin) / max(vMax - vMin, 0.001), 0.0, 1.0);
+                    float baseShape = smoothstep(0.0, 0.22, bandPos);
+                    float topShape = 1.0 - smoothstep(0.62, 1.0, bandPos) * 0.45;
+                    float cumulusProfile = mix(1.0, baseShape * topShape, 1.0 - uOvercast * 0.65);
+
+                    float eroded = baseTex * cumulusProfile - (1.0 - wispyX) * 0.16;
                     float effDensity = mix(uDensity * uCoverage, 0.92, uOvercast);
                     float threshold = mix(0.68, 0.16, clamp(effDensity, 0.0, 1.0));
                     float cloud = smoothstep(threshold, threshold + uSoftness, eroded);
                     cloud = mix(cloud, max(cloud, 0.78 + 0.22 * eroded), uOvercast);
 
                     float sunGrad = clamp((baseTex - baseSun) * 2.4 + 0.5, 0.0, 1.0);
+                    float vertLight = smoothstep(0.08, 0.88, bandPos);
                     float thickness = smoothstep(0.2, 0.85, baseTex);
-                    float lightFactor = clamp(sunGrad * (1.0 - 0.30 * thickness) + 0.12, 0.0, 1.0);
-                    lightFactor = mix(lightFactor, smoothstep(0.22, 0.78, eroded), uOvercast * 0.65);
+                    float lightFactor = clamp(mix(vertLight, sunGrad, 0.55) * (1.0 - 0.25 * thickness) + 0.10, 0.0, 1.0);
+                    lightFactor = mix(lightFactor, smoothstep(0.22, 0.78, eroded), uOvercast * 0.60);
                     vec3 col;
                     if (uUseLut == 1) {
                         col = texture2D(uCloudLutTex, vec2(clamp(lightFactor, 0.002, 0.998), 0.5)).rgb;
