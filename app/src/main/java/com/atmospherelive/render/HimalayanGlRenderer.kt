@@ -476,11 +476,15 @@ class HimalayanGlRenderer(private val context: Context) {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, pendingBmp, 0)
+            val w = pendingBmp.width
+            val h = pendingBmp.height
             pendingBmp.recycle()
             customLandscapeTexId = tex[0]
+            android.util.Log.d("AtmosphereLandscape", "GL texture uploaded: texId=$customLandscapeTexId size=${w}x${h}")
         }
 
-        if (customLandscapeTexId != 0 && weather.effectType != WeatherEffectType.SNOW) {
+        val hasPhotoBg = customLandscapeTexId != 0
+        if (hasPhotoBg && weather.effectType != WeatherEffectType.SNOW) {
             drawSnowBackground(customLandscapeTexId, customLandscapeAspect, state.phase == DayPhase.NIGHT, 1f)
         }
 
@@ -499,7 +503,9 @@ class HimalayanGlRenderer(private val context: Context) {
             return
         }
 
-        drawSky(state.skyTop, state.skyMid, state.skyBottom)
+        if (!hasPhotoBg) {
+            drawSky(state.skyTop, state.skyMid, state.skyBottom)
+        }
 
         if (state.starAlpha > 0.02f && weather.cloudCoverage < 0.75f && weather.fogDensity < 0.4f) {
             val twinkle = 0.85f + 0.15f * sin(elapsedSec * 2.0f)
@@ -543,15 +549,21 @@ class HimalayanGlRenderer(private val context: Context) {
             smoothedFogDensity + (weather.fogDensity - smoothedFogDensity) * fogBlend
         }
 
-        drawMountainLayer(farMountainBuffer, mountainVertexCount, state.farMountain, state, weather, snowLine = 0.62f)
+        if (!hasPhotoBg) {
+            drawMountainLayer(farMountainBuffer, mountainVertexCount, state.farMountain, state, weather, snowLine = 0.62f)
+        }
         if (smoothedFogDensity > 0.02f) {
             drawFogPass(state, weather, smoothedFogDensity * 0.45f, bandCenter = 0.38f, bandSpread = 0.32f, elapsedSec = elapsedSec * 0.008f)
         }
-        drawMountainLayer(midMountainBuffer, mountainVertexCount, state.midMountain, state, weather, snowLine = 0.72f)
+        if (!hasPhotoBg) {
+            drawMountainLayer(midMountainBuffer, mountainVertexCount, state.midMountain, state, weather, snowLine = 0.72f)
+        }
         if (smoothedFogDensity > 0.02f) {
             drawFogPass(state, weather, smoothedFogDensity * 0.55f, bandCenter = 0.28f, bandSpread = 0.28f, elapsedSec = elapsedSec * 0.012f)
         }
-        drawMountainLayer(nearMountainBuffer, mountainVertexCount, state.nearMountain, state, weather, snowLine = 0.82f)
+        if (!hasPhotoBg) {
+            drawMountainLayer(nearMountainBuffer, mountainVertexCount, state.nearMountain, state, weather, snowLine = 0.82f)
+        }
 
         if (smoothedFogDensity > 0.02f) {
             drawFogPass(state, weather, smoothedFogDensity * 0.65f, bandCenter = 0.16f, bandSpread = 0.24f, elapsedSec = elapsedSec * 0.016f)

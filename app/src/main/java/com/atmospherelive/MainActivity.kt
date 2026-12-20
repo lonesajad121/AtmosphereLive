@@ -95,6 +95,11 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshDashboard()
         binding.livePreviewSurface.onResume()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val bmp = com.atmospherelive.landscape.LandscapeLibraryManager(this@MainActivity)
+                .decodeActiveLandscapeBitmap()
+            previewRenderer.setCustomLandscapeBitmap(bmp)
+        }
     }
 
     override fun onPause() {

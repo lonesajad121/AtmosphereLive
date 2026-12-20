@@ -12,6 +12,10 @@ import javax.microedition.khronos.opengles.GL10
 class AtmospherePreviewRenderer(context: Context) : GLSurfaceView.Renderer {
 
     private val renderer = HimalayanGlRenderer(context)
+
+    fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?) {
+        renderer.setCustomLandscapeBitmap(bitmap)
+    }
     private val startTimeMs = System.currentTimeMillis()
 
     @Volatile

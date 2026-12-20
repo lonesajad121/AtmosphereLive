@@ -70,10 +70,33 @@ class LandscapeLibraryManager(private val context: Context) {
     }
 
     suspend fun decodeActiveLandscapeBitmap(maxDim: Int = 1440): Bitmap? {
-        val activeId = getActiveLandscapeId() ?: return null
         val state = refreshLibrary()
-        val item = state.itemsByCategory.values.flatten().firstOrNull { it.id == activeId } ?: return null
-        return withContext(Dispatchers.IO) { loadBitmap(item, maxDim = maxDim) }
+        val activeId = getActiveLandscapeId()
+        var item = if (activeId != null) {
+            state.itemsByCategory.values.flatten().firstOrNull { it.id == activeId }
+        } else {
+            null
+        }
+        if (item == null) {
+            item = state.itemsByCategory[LandscapeCategory.DAY]?.firstOrNull { !it.isExternal }
+                ?: state.itemsByCategory.values.flatten().firstOrNull()
+            if (item != null) {
+                setActiveLandscapeId(item.id)
+                Log.d(TAG, "Default landscape selected: ${item.id}")
+            }
+        }
+        if (item == null) {
+            Log.w(TAG, "No landscape available; falling back to procedural")
+            return null
+        }
+        Log.d(TAG, "Decoding active landscape id=${item.id} src=${item.assetPath ?: item.contentUri}")
+        val bmp = withContext(Dispatchers.IO) { loadBitmap(item, maxDim = maxDim) }
+        if (bmp != null) {
+            Log.d(TAG, "Decoded landscape ${item.name}: ${bmp.width}x${bmp.height}")
+        } else {
+            Log.w(TAG, "Failed to decode landscape ${item.name}")
+        }
+        return bmp
     }
 
     suspend fun loadActiveLandscapeBitmap(
