@@ -31,11 +31,13 @@ data class LandscapeItem(
     val name: String,
     val category: LandscapeCategory,
     val assetPath: String? = null,
+    val maskAssetPath: String? = null,
     val contentUri: String? = null,
     val lastModified: Long = 0L,
     val sizeBytes: Long = 0L
 ) {
     val isExternal: Boolean get() = contentUri != null
+    val hasSkyMask: Boolean get() = maskAssetPath != null
 }
 
 data class LandscapeLibraryState(
@@ -69,33 +71,39 @@ class LandscapeLibraryManager(private val context: Context) {
         prefs.edit().putString(KEY_ACTIVE_ID, id).apply()
     }
 
+    data class DecodedLandscape(
+        val id: String?,
+        val bitmap: Bitmap?,
+        val maskBitmap: Bitmap?
+    )
+
     suspend fun decodeActiveLandscapeBitmap(maxDim: Int = 1440): Bitmap? {
         return decodeLandscapeForWeather(
             weather = com.atmospherelive.weather.WeatherData(),
             phase = com.atmospherelive.render.DayPhase.AFTERNOON,
             maxDim = maxDim
-        ).second
+        ).bitmap
     }
 
     suspend fun decodeLandscapeForWeather(
         weather: com.atmospherelive.weather.WeatherData,
         phase: com.atmospherelive.render.DayPhase,
         maxDim: Int = 1440
-    ): Pair<String?, Bitmap?> {
+    ): DecodedLandscape {
         val state = refreshLibrary()
         val item = resolveActiveLandscapeItem(state, weather, phase)
         if (item == null) {
             Log.w(TAG, "No landscape available; falling back to procedural")
-            return null to null
+            return DecodedLandscape(null, null, null)
         }
-        Log.d(TAG, "Resolved landscape id=${item.id} cat=${item.category.folderName} mode=${if (state.activeLandscapeId != null) "MANUAL" else "AUTO"}")
+        Log.d(TAG, "Resolved landscape id=${item.id} cat=${item.category.folderName} hasMask=${item.hasSkyMask}")
         val bmp = withContext(Dispatchers.IO) { loadBitmap(item, maxDim = maxDim) }
-        if (bmp != null) {
-            Log.d(TAG, "Decoded landscape ${item.name}: ${bmp.width}x${bmp.height}")
+        val maskBmp = if (item.maskAssetPath != null) {
+            withContext(Dispatchers.IO) { loadAssetBitmap(item.maskAssetPath, maxDim = maxDim) }
         } else {
-            Log.w(TAG, "Failed to decode landscape ${item.name}")
+            null
         }
-        return item.id to bmp
+        return DecodedLandscape(item.id, bmp, maskBmp)
     }
 
     suspend fun loadActiveLandscapeBitmap(
@@ -126,16 +134,22 @@ class LandscapeLibraryManager(private val context: Context) {
         // 1. Built-in WebP assets
         for (cat in LandscapeCategory.entries) {
             val assetDir = "landscapes/${cat.folderName}"
+            val maskDir = "$assetDir/masks"
             val files = runCatching { context.assets.list(assetDir) }.getOrNull() ?: emptyArray()
+            val maskFiles = runCatching { context.assets.list(maskDir) }.getOrNull()?.toSet() ?: emptySet()
             for (fname in files.sorted()) {
                 if (!isSupportedImageName(fname)) continue
                 val path = "$assetDir/$fname"
+                val base = fname.substringBeforeLast('.')
+                val maskName = "${base}_mask.webp"
+                val maskPath = if (maskName in maskFiles) "$maskDir/$maskName" else null
                 result[cat]?.add(
                     LandscapeItem(
                         id = "asset:$path",
                         name = fname,
                         category = cat,
-                        assetPath = path
+                        assetPath = path,
+                        maskAssetPath = maskPath
                     )
                 )
             }
@@ -196,6 +210,20 @@ class LandscapeLibraryManager(private val context: Context) {
             openStream(item)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decode landscape ${item.name}: ${e.message}")
+            null
+        }
+    }
+
+    private fun loadAssetBitmap(assetPath: String, maxDim: Int = 1440): Bitmap? {
+        return try {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+            val sampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDim, maxDim)
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to decode mask $assetPath: ${e.message}")
             null
         }
     }

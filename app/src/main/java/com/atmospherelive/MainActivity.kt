@@ -99,9 +99,9 @@ class MainActivity : AppCompatActivity() {
             val weather = settingsManager.getCachedWeather()
             val loc = settingsManager.getCachedLocation()
             val phase = com.atmospherelive.render.DayNightCalculator.calculate(loc.latitude, loc.longitude).phase
-            val (_, bmp) = com.atmospherelive.landscape.LandscapeLibraryManager(this@MainActivity)
+            val decoded = com.atmospherelive.landscape.LandscapeLibraryManager(this@MainActivity)
                 .decodeLandscapeForWeather(weather, phase)
-            previewRenderer.setCustomLandscapeBitmap(bmp)
+            previewRenderer.setCustomLandscapeBitmap(decoded.bitmap, decoded.maskBitmap)
         }
     }
 

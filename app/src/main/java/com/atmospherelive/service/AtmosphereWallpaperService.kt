@@ -69,13 +69,14 @@ class AtmosphereWallpaperService : WallpaperService() {
                         val weather = settings.getCachedWeather()
                         val loc = settings.getCachedLocation()
                         val phase = com.atmospherelive.render.DayNightCalculator.calculate(loc.latitude, loc.longitude).phase
-                        val (resolvedId, bmp) = com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
+                        val decoded = com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
                             .decodeLandscapeForWeather(weather, phase)
-                        if (resolvedId != null && resolvedId == lastLandscapeId) {
-                            bmp?.recycle()
+                        if (decoded.id != null && decoded.id == lastLandscapeId) {
+                            decoded.bitmap?.recycle()
+                            decoded.maskBitmap?.recycle()
                         } else {
-                            lastLandscapeId = resolvedId
-                            thread.setCustomLandscapeBitmap(bmp)
+                            lastLandscapeId = decoded.id
+                            thread.setCustomLandscapeBitmap(decoded.bitmap, decoded.maskBitmap)
                         }
                     }
                 }
@@ -155,8 +156,8 @@ class AtmosphereWallpaperService : WallpaperService() {
 
         private val renderer = HimalayanGlRenderer(context)
 
-        fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?) {
-            renderer.setCustomLandscapeBitmap(bitmap)
+        fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?, maskBitmap: android.graphics.Bitmap? = null) {
+            renderer.setCustomLandscapeBitmap(bitmap, maskBitmap)
         }
         private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         private val startTimeMs = System.currentTimeMillis()

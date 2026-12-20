@@ -37,8 +37,10 @@ class HimalayanGlRenderer(private val context: Context) {
     private var cloudLutTexId = 0
     private var moonTexId = 0
     private var customLandscapeTexId = 0
+    private var customLandscapeMaskTexId = 0
     private var customLandscapeAspect = 1f
     private val pendingCustomLandscape = java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null)
+    private val pendingCustomLandscapeMask = java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null)
     private var clearCustomLandscapePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val snowBgTexIds = IntArray(4)
     private val snowBgAspects = FloatArray(4) { 1f }
@@ -393,13 +395,15 @@ class HimalayanGlRenderer(private val context: Context) {
         return transitionToWeather!!
     }
 
-    fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?) {
+    fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?, maskBitmap: android.graphics.Bitmap? = null) {
         if (bitmap == null) {
             pendingCustomLandscape.getAndSet(null)?.recycle()
+            pendingCustomLandscapeMask.getAndSet(null)?.recycle()
             clearCustomLandscapePending.set(true)
         } else {
             clearCustomLandscapePending.set(false)
             pendingCustomLandscape.getAndSet(bitmap)?.recycle()
+            pendingCustomLandscapeMask.getAndSet(maskBitmap)?.recycle()
         }
     }
 
@@ -460,6 +464,10 @@ class HimalayanGlRenderer(private val context: Context) {
                 GLES20.glDeleteTextures(1, intArrayOf(customLandscapeTexId), 0)
                 customLandscapeTexId = 0
             }
+            if (customLandscapeMaskTexId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(customLandscapeMaskTexId), 0)
+                customLandscapeMaskTexId = 0
+            }
         }
         val pendingBmp = pendingCustomLandscape.getAndSet(null)
         if (pendingBmp != null) {
@@ -481,6 +489,23 @@ class HimalayanGlRenderer(private val context: Context) {
             pendingBmp.recycle()
             customLandscapeTexId = tex[0]
             android.util.Log.d("AtmosphereLandscape", "GL texture uploaded: texId=$customLandscapeTexId size=${w}x${h}")
+        }
+        val pendingMask = pendingCustomLandscapeMask.getAndSet(null)
+        if (pendingMask != null) {
+            if (customLandscapeMaskTexId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(customLandscapeMaskTexId), 0)
+                customLandscapeMaskTexId = 0
+            }
+            val mTex = IntArray(1)
+            GLES20.glGenTextures(1, mTex, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mTex[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, pendingMask, 0)
+            pendingMask.recycle()
+            customLandscapeMaskTexId = mTex[0]
         }
 
         val hasPhotoBg = customLandscapeTexId != 0
@@ -538,7 +563,7 @@ class HimalayanGlRenderer(private val context: Context) {
             drawMoonDisc(state.moonX, state.moonY, 0.10f, state.moonIllumination, state.moonIsWaxing)
         }
 
-        if (weather.cloudCoverage > 0.05f) {
+        if (weather.cloudCoverage > 0.05f && !(hasPhotoBg && customLandscapeMaskTexId == 0)) {
             drawClouds(state, weather, elapsedSec, dt)
         }
 
@@ -589,6 +614,18 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1i(texHandle, 0)
 
         discBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -677,6 +714,18 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(aspectHandle, aspectRatio)
 
         dropletBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 20, dropletBuffer)
 
@@ -733,6 +782,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val uvHandle = GLES20.glGetAttribLocation(trailProgram, "aUv")
 
         trailBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 16, trailBuffer)
 
@@ -784,6 +845,9 @@ class HimalayanGlRenderer(private val context: Context) {
         val baseTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudBaseTex")
         val wispyTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudWispyTex")
         val lutTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uCloudLutTex")
+        val useMaskHandle = GLES20.glGetUniformLocation(cloudProgram, "uUseSkyMask")
+        val maskTexHandle = GLES20.glGetUniformLocation(cloudProgram, "uSkyMaskTex")
+        val maskScaleHandle = GLES20.glGetUniformLocation(cloudProgram, "uMaskUvScale")
 
         val targetCoverage = weather.cloudCoverage.coerceIn(0f, 1f)
         val targetOvercast = precipitationOvercastFactor(weather)
@@ -868,6 +932,18 @@ class HimalayanGlRenderer(private val context: Context) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cloudLutTexId)
             GLES20.glUniform1i(lutTexHandle, 2)
+        }
+
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
         }
 
         GLES20.glEnableVertexAttribArray(posHandle)
@@ -969,6 +1045,18 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1i(texHandle, 0)
 
         moonBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, moonBuffer)
         GLES20.glUniform2f(centerHandle, cx, cy)
@@ -1017,6 +1105,18 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(spreadHandle, bandSpread)
 
         discBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -1098,6 +1198,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val colorHandle = GLES20.glGetUniformLocation(rainProgram, "uColor")
 
         rainBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 12, rainBuffer)
 
@@ -1152,6 +1264,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val phaseHandle = GLES20.glGetAttribLocation(snowProgram, "aPhase")
 
         snowBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 20, snowBuffer)
 
@@ -1228,6 +1352,18 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(alphaHandle, alpha)
 
         discBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -1243,6 +1379,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val bottomHandle = GLES20.glGetUniformLocation(skyProgram, "uBottomColor")
 
         skyBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 12, skyBuffer)
 
@@ -1265,6 +1413,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val colorHandle = GLES20.glGetUniformLocation(solidProgram, "uColor")
 
         starBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, starBuffer)
         GLES20.glUniform4f(colorHandle, 1f, 1f, 1f, alpha.coerceIn(0f, 1f))
@@ -1281,6 +1441,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val colorHandle = GLES20.glGetUniformLocation(discProgram, "uColor")
 
         discBuffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 0, discBuffer)
 
@@ -1313,6 +1485,18 @@ class HimalayanGlRenderer(private val context: Context) {
         val snowBoostHandle = GLES20.glGetUniformLocation(mountainProgram, "uSnowBoost")
 
         buffer.position(0)
+        val useMask = customLandscapeMaskTexId != 0
+        GLES20.glUniform1i(useMaskHandle, if (useMask) 1 else 0)
+        if (useMask) {
+            val screenAspect = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1).toFloat()
+            val scaleX = if (screenAspect > customLandscapeAspect) 1f else screenAspect / customLandscapeAspect
+            val scaleY = if (screenAspect > customLandscapeAspect) customLandscapeAspect / screenAspect else 1f
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
+            GLES20.glUniform1i(maskTexHandle, 3)
+            GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+        }
+
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 2, GLES20.GL_FLOAT, false, 16, buffer)
 
@@ -1804,9 +1988,12 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform vec3 uSkyAmbient;
             uniform int uUseTextures;
             uniform int uUseLut;
+            uniform int uUseSkyMask;
+            uniform vec2 uMaskUvScale;
             uniform sampler2D uCloudBaseTex;
             uniform sampler2D uCloudWispyTex;
             uniform sampler2D uCloudLutTex;
+            uniform sampler2D uSkyMaskTex;
 
             float hash(vec2 p) {
                 return fract(sin(dot(p, vec2(12.9898, 78.233))) * 437.5453);
@@ -1850,6 +2037,10 @@ class HimalayanGlRenderer(private val context: Context) {
                         float w2 = texture2D(uCloudWispyTex, uv * 2.17 + vec2(0.41, 0.19)).r;
                         float cirrus = smoothstep(0.50 - uCoverage * 0.12, 0.50 + uSoftness, mix(w1, w2, 0.4));
                         float alpha = cirrus * bandMask * uOpacity * clamp(uCoverage * 1.15, 0.0, 1.0);
+                        if (uUseSkyMask == 1) {
+                            vec2 maskUv = (vec2(vUv.x, 1.0 - vUv.y) - 0.5) * uMaskUvScale + 0.5;
+                            alpha *= texture2D(uSkyMaskTex, maskUv).r;
+                        }
                         gl_FragColor = vec4(mix(uMidtoneColor, uHighlightColor, 0.7), alpha);
                         return;
                     }
@@ -1890,6 +2081,10 @@ class HimalayanGlRenderer(private val context: Context) {
                     col = mix(col, uSkyAmbient, (1.0 - lightFactor) * 0.15);
 
                     float alpha = cloud * bandMask * mix(uOpacity, 0.95, uOvercast);
+                    if (uUseSkyMask == 1) {
+                        vec2 maskUv = (vec2(vUv.x, 1.0 - vUv.y) - 0.5) * uMaskUvScale + 0.5;
+                        alpha *= texture2D(uSkyMaskTex, maskUv).r;
+                    }
                     gl_FragColor = vec4(col, alpha);
                     return;
                 }

@@ -13,8 +13,8 @@ class AtmospherePreviewRenderer(context: Context) : GLSurfaceView.Renderer {
 
     private val renderer = HimalayanGlRenderer(context)
 
-    fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?) {
-        renderer.setCustomLandscapeBitmap(bitmap)
+    fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?, maskBitmap: android.graphics.Bitmap? = null) {
+        renderer.setCustomLandscapeBitmap(bitmap, maskBitmap)
     }
     private val startTimeMs = System.currentTimeMillis()
 
