@@ -884,6 +884,7 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform2f(sunDirHandle, rawSunX / sunLen, rawSunY / sunLen)
         GLES20.glUniform3f(skyAmbientHandle, state.skyMid.r, state.skyMid.g, state.skyMid.b)
 
+        val photoBg = customLandscapeTexId != 0
         // Layer 1: high_cirrus
         GLES20.glUniform1i(layerTypeHandle, 0)
         GLES20.glUniform2f(vRangeHandle, 0.68f, 0.92f)
@@ -891,34 +892,38 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(stretchXHandle, 2.4f)
         GLES20.glUniform1f(densityHandle, 0.45f)
         GLES20.glUniform1f(softnessHandle, 0.25f)
-        GLES20.glUniform1f(opacityHandle, 0.42f)
+        GLES20.glUniform1f(opacityHandle, if (photoBg) 0.32f else 0.42f)
         GLES20.glUniform1f(warpAmpHandle, 0.0f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.018f * windScale)
         drawCloudBand(posHandle, 0.68f, 0.92f, overcast)
 
         // Layer 2: mid_cumulus_back
+        val midMin = if (photoBg) 0.42f else 0.25f
+        val midMax = if (photoBg) 0.78f else 0.65f
         GLES20.glUniform1i(layerTypeHandle, 1)
-        GLES20.glUniform2f(vRangeHandle, 0.25f, 0.65f)
+        GLES20.glUniform2f(vRangeHandle, midMin, midMax)
         GLES20.glUniform1f(scaleHandle, 2.1f)
         GLES20.glUniform1f(stretchXHandle, 1.0f)
         GLES20.glUniform1f(densityHandle, 0.58f)
         GLES20.glUniform1f(softnessHandle, 0.28f)
-        GLES20.glUniform1f(opacityHandle, 0.85f)
+        GLES20.glUniform1f(opacityHandle, if (photoBg) 0.48f else 0.85f)
         GLES20.glUniform1f(warpAmpHandle, 0.06f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.032f * windScale)
-        drawCloudBand(posHandle, 0.25f, 0.65f, overcast)
+        drawCloudBand(posHandle, midMin, midMax, overcast)
 
         // Layer 3: front_cumulus_main
+        val frontMin = if (photoBg) 0.34f else 0.0f
+        val frontMax = if (photoBg) 0.72f else 0.58f
         GLES20.glUniform1i(layerTypeHandle, 1)
-        GLES20.glUniform2f(vRangeHandle, 0.0f, 0.58f)
+        GLES20.glUniform2f(vRangeHandle, frontMin, frontMax)
         GLES20.glUniform1f(scaleHandle, 1.65f)
         GLES20.glUniform1f(stretchXHandle, 1.0f)
         GLES20.glUniform1f(densityHandle, 0.68f)
         GLES20.glUniform1f(softnessHandle, 0.22f)
-        GLES20.glUniform1f(opacityHandle, 1.0f)
+        GLES20.glUniform1f(opacityHandle, if (photoBg) 0.55f else 0.82f)
         GLES20.glUniform1f(warpAmpHandle, 0.08f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.048f * windScale)
-        drawCloudBand(posHandle, 0.0f, 0.58f, overcast)
+        drawCloudBand(posHandle, frontMin, frontMax, overcast)
 
         GLES20.glDisableVertexAttribArray(posHandle)
     }
