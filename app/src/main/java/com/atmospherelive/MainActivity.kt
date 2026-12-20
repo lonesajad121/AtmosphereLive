@@ -97,7 +97,7 @@ class MainActivity : AppCompatActivity() {
         binding.livePreviewSurface.onResume()
         uiScope.launch(Dispatchers.IO) {
             val weather = settingsManager.getCachedWeather()
-            val loc = settingsManager.getActiveLocation()
+            val loc = settingsManager.getCachedLocation()
             val cal = java.util.Calendar.getInstance()
             val hour = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f
             val phase = com.atmospherelive.render.DayNightCalculator.calculate(hour, loc.latitude, loc.longitude).phase

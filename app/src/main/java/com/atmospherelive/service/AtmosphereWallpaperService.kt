@@ -67,7 +67,7 @@ class AtmosphereWallpaperService : WallpaperService() {
                     landscapeJob = landscapeScope.launch {
                         val settings = com.atmospherelive.settings.SettingsManager(this@AtmosphereWallpaperService)
                         val weather = settings.getCachedWeather()
-                        val loc = settings.getActiveLocation()
+                        val loc = settings.getCachedLocation()
                         val cal = java.util.Calendar.getInstance()
                         val hour = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f
                         val phase = com.atmospherelive.render.DayNightCalculator.calculate(hour, loc.latitude, loc.longitude).phase
