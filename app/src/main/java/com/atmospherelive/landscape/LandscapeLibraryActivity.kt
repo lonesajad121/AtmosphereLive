@@ -57,7 +57,7 @@ class LandscapeLibraryActivity : ComponentActivity() {
             setOnClickListener { refreshLibrary() }
         }
         val clearBtn = Button(this).apply {
-            text = "Use Procedural"
+            text = "Auto (Match Weather)"
             setOnClickListener {
                 manager.setActiveLandscapeId(null)
                 refreshLibrary()

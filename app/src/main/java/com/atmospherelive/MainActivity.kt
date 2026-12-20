@@ -96,8 +96,13 @@ class MainActivity : AppCompatActivity() {
         refreshDashboard()
         binding.livePreviewSurface.onResume()
         uiScope.launch(Dispatchers.IO) {
-            val bmp = com.atmospherelive.landscape.LandscapeLibraryManager(this@MainActivity)
-                .decodeActiveLandscapeBitmap()
+            val weather = settingsManager.getCachedWeather()
+            val loc = settingsManager.getActiveLocation()
+            val cal = java.util.Calendar.getInstance()
+            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f
+            val phase = com.atmospherelive.render.DayNightCalculator.calculate(hour, loc.latitude, loc.longitude).phase
+            val (_, bmp) = com.atmospherelive.landscape.LandscapeLibraryManager(this@MainActivity)
+                .decodeLandscapeForWeather(weather, phase)
             previewRenderer.setCustomLandscapeBitmap(bmp)
         }
     }

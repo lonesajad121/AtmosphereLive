@@ -70,33 +70,32 @@ class LandscapeLibraryManager(private val context: Context) {
     }
 
     suspend fun decodeActiveLandscapeBitmap(maxDim: Int = 1440): Bitmap? {
+        return decodeLandscapeForWeather(
+            weather = com.atmospherelive.weather.WeatherData(),
+            phase = com.atmospherelive.render.DayPhase.AFTERNOON,
+            maxDim = maxDim
+        ).second
+    }
+
+    suspend fun decodeLandscapeForWeather(
+        weather: com.atmospherelive.weather.WeatherData,
+        phase: com.atmospherelive.render.DayPhase,
+        maxDim: Int = 1440
+    ): Pair<String?, Bitmap?> {
         val state = refreshLibrary()
-        val activeId = getActiveLandscapeId()
-        var item = if (activeId != null) {
-            state.itemsByCategory.values.flatten().firstOrNull { it.id == activeId }
-        } else {
-            null
-        }
-        if (item == null) {
-            item = state.itemsByCategory[LandscapeCategory.DAY]?.firstOrNull { !it.isExternal }
-                ?: state.itemsByCategory.values.flatten().firstOrNull()
-            if (item != null) {
-                setActiveLandscapeId(item.id)
-                Log.d(TAG, "Default landscape selected: ${item.id}")
-            }
-        }
+        val item = resolveActiveLandscapeItem(state, weather, phase)
         if (item == null) {
             Log.w(TAG, "No landscape available; falling back to procedural")
-            return null
+            return null to null
         }
-        Log.d(TAG, "Decoding active landscape id=${item.id} src=${item.assetPath ?: item.contentUri}")
+        Log.d(TAG, "Resolved landscape id=${item.id} cat=${item.category.folderName} mode=${if (state.activeLandscapeId != null) "MANUAL" else "AUTO"}")
         val bmp = withContext(Dispatchers.IO) { loadBitmap(item, maxDim = maxDim) }
         if (bmp != null) {
             Log.d(TAG, "Decoded landscape ${item.name}: ${bmp.width}x${bmp.height}")
         } else {
             Log.w(TAG, "Failed to decode landscape ${item.name}")
         }
-        return bmp
+        return item.id to bmp
     }
 
     suspend fun loadActiveLandscapeBitmap(
@@ -215,6 +214,51 @@ class LandscapeLibraryManager(private val context: Context) {
         private const val KEY_TREE_URI = "saf_tree_uri"
         private const val KEY_ACTIVE_ID = "active_landscape_id"
         private val SUPPORTED_EXTS = setOf("jpg", "jpeg", "png", "webp")
+
+        fun selectCategoryForWeather(
+            weather: com.atmospherelive.weather.WeatherData,
+            phase: com.atmospherelive.render.DayPhase
+        ): LandscapeCategory {
+            return when (weather.condition) {
+                com.atmospherelive.weather.WeatherCondition.SNOW,
+                com.atmospherelive.weather.WeatherCondition.HEAVY_SNOW -> LandscapeCategory.SNOW
+                com.atmospherelive.weather.WeatherCondition.RAIN,
+                com.atmospherelive.weather.WeatherCondition.HEAVY_RAIN,
+                com.atmospherelive.weather.WeatherCondition.THUNDERSTORM -> LandscapeCategory.RAIN
+                com.atmospherelive.weather.WeatherCondition.FOG -> LandscapeCategory.FOG
+                else -> when (phase) {
+                    com.atmospherelive.render.DayPhase.NIGHT,
+                    com.atmospherelive.render.DayPhase.TWILIGHT -> LandscapeCategory.NIGHT
+                    com.atmospherelive.render.DayPhase.DAWN,
+                    com.atmospherelive.render.DayPhase.SUNRISE -> LandscapeCategory.SUNRISE
+                    com.atmospherelive.render.DayPhase.GOLDEN_HOUR,
+                    com.atmospherelive.render.DayPhase.SUNSET -> LandscapeCategory.SUNSET
+                    else -> if (weather.condition == com.atmospherelive.weather.WeatherCondition.CLOUDY &&
+                        weather.cloudCoverPercent >= 80
+                    ) {
+                        LandscapeCategory.FOG
+                    } else {
+                        LandscapeCategory.DAY
+                    }
+                }
+            }
+        }
+
+        fun resolveActiveLandscapeItem(
+            state: LandscapeLibraryState,
+            weather: com.atmospherelive.weather.WeatherData,
+            phase: com.atmospherelive.render.DayPhase
+        ): LandscapeItem? {
+            val manualId = state.activeLandscapeId
+            if (manualId != null) {
+                val manualItem = state.itemsByCategory.values.flatten().firstOrNull { it.id == manualId }
+                if (manualItem != null) return manualItem
+            }
+            val preferredCat = selectCategoryForWeather(weather, phase)
+            return state.itemsByCategory[preferredCat]?.firstOrNull()
+                ?: state.itemsByCategory[LandscapeCategory.DAY]?.firstOrNull()
+                ?: state.itemsByCategory.values.flatten().firstOrNull()
+        }
 
         fun isSupportedImageName(name: String): Boolean {
             val dot = name.lastIndexOf('.')

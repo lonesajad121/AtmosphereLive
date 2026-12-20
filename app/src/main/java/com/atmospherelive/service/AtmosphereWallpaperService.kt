@@ -65,9 +65,20 @@ class AtmosphereWallpaperService : WallpaperService() {
                 renderThread?.let { thread ->
                     landscapeJob?.cancel()
                     landscapeJob = landscapeScope.launch {
-                        val bmp = com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
-                            .decodeActiveLandscapeBitmap()
-                        thread.setCustomLandscapeBitmap(bmp)
+                        val settings = com.atmospherelive.settings.SettingsManager(this@AtmosphereWallpaperService)
+                        val weather = settings.getCachedWeather()
+                        val loc = settings.getActiveLocation()
+                        val cal = java.util.Calendar.getInstance()
+                        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f
+                        val phase = com.atmospherelive.render.DayNightCalculator.calculate(hour, loc.latitude, loc.longitude).phase
+                        val (resolvedId, bmp) = com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
+                            .decodeLandscapeForWeather(weather, phase)
+                        if (resolvedId != null && resolvedId == lastLandscapeId) {
+                            bmp?.recycle()
+                        } else {
+                            lastLandscapeId = resolvedId
+                            thread.setCustomLandscapeBitmap(bmp)
+                        }
                     }
                 }
             }
@@ -78,6 +89,7 @@ class AtmosphereWallpaperService : WallpaperService() {
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
         )
         private var landscapeJob: kotlinx.coroutines.Job? = null
+        private var lastLandscapeId: String? = null
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             landscapeJob?.cancel()
