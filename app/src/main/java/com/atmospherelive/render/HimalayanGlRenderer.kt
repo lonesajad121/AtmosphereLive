@@ -908,6 +908,7 @@ class HimalayanGlRenderer(private val context: Context) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, customLandscapeMaskTexId)
             GLES20.glUniform1i(maskTexHandle, 3)
             GLES20.glUniform2f(maskScaleHandle, scaleX, scaleY)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         }
 
         GLES20.glEnableVertexAttribArray(posHandle)
@@ -1894,8 +1895,8 @@ class HimalayanGlRenderer(private val context: Context) {
                         float cirrus = smoothstep(0.50 - uCoverage * 0.12, 0.50 + uSoftness, mix(w1, w2, 0.4));
                         float alpha = cirrus * bandMask * uOpacity * clamp(uCoverage * 1.15, 0.0, 1.0);
                         if (uUseSkyMask == 1) {
-                            vec2 maskUv = (vec2(vUv.x, 1.0 - vUv.y) - 0.5) * uMaskUvScale + 0.5;
-                            alpha *= texture2D(uSkyMaskTex, maskUv).r;
+                            vec2 maskUv = clamp((vec2(vUv.x, 1.0 - vUv.y) - 0.5) * uMaskUvScale + 0.5, 0.001, 0.999);
+                            alpha *= smoothstep(0.05, 0.95, texture2D(uSkyMaskTex, maskUv).r);
                         }
                         gl_FragColor = vec4(mix(uMidtoneColor, uHighlightColor, 0.7), alpha);
                         return;
@@ -1938,8 +1939,8 @@ class HimalayanGlRenderer(private val context: Context) {
 
                     float alpha = cloud * bandMask * mix(uOpacity, 0.95, uOvercast);
                     if (uUseSkyMask == 1) {
-                        vec2 maskUv = (vec2(vUv.x, 1.0 - vUv.y) - 0.5) * uMaskUvScale + 0.5;
-                        alpha *= texture2D(uSkyMaskTex, maskUv).r;
+                        vec2 maskUv = clamp((vec2(vUv.x, 1.0 - vUv.y) - 0.5) * uMaskUvScale + 0.5, 0.001, 0.999);
+                        alpha *= smoothstep(0.05, 0.95, texture2D(uSkyMaskTex, maskUv).r);
                     }
                     gl_FragColor = vec4(col, alpha);
                     return;

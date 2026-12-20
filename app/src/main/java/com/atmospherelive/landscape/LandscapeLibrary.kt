@@ -206,7 +206,10 @@ class LandscapeLibraryManager(private val context: Context) {
             if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
 
             val sampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDim, maxDim)
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
             openStream(item)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decode landscape ${item.name}: ${e.message}")
@@ -220,7 +223,10 @@ class LandscapeLibraryManager(private val context: Context) {
             context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, boundsOpts) }
             if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
             val sampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDim, maxDim)
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
             context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, decodeOpts) }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decode mask $assetPath: ${e.message}")
