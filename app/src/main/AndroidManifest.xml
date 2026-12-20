@@ -51,5 +51,10 @@
                 android:resource="@xml/wallpaper" />
         </service>
 
+        <activity
+            android:name=".landscape.LandscapeLibraryActivity"
+            android:exported="false"
+            android:label="Landscape Library" />
+
     </application>
 </manifest>

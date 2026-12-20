@@ -75,6 +75,15 @@ class MainActivity : AppCompatActivity() {
         binding.environmentControlButton.setOnClickListener {
             startActivity(Intent(this, EnvironmentControlActivity::class.java))
         }
+        (binding.environmentControlButton.parent as? android.view.ViewGroup)?.let { parent ->
+            val libraryBtn = android.widget.Button(this).apply {
+                text = "Landscape Library"
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity, com.atmospherelive.landscape.LandscapeLibraryActivity::class.java))
+                }
+            }
+            parent.addView(libraryBtn)
+        }
         binding.settingsButton.setOnClickListener { showSettingsDialog() }
         binding.syncWeatherButton.setOnClickListener { requestLocationAndSync() }
         binding.manualLocationButton.setOnClickListener { showManualLocationDialog() }

@@ -36,6 +36,10 @@ class HimalayanGlRenderer(private val context: Context) {
     private var cloudWispyTexId = 0
     private var cloudLutTexId = 0
     private var moonTexId = 0
+    private var customLandscapeTexId = 0
+    private var customLandscapeAspect = 1f
+    private val pendingCustomLandscape = java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null)
+    private var clearCustomLandscapePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val snowBgTexIds = IntArray(4)
     private val snowBgAspects = FloatArray(4) { 1f }
     private var fboId = 0
@@ -389,6 +393,16 @@ class HimalayanGlRenderer(private val context: Context) {
         return transitionToWeather!!
     }
 
+    fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?) {
+        if (bitmap == null) {
+            pendingCustomLandscape.getAndSet(null)?.recycle()
+            clearCustomLandscapePending.set(true)
+        } else {
+            clearCustomLandscapePending.set(false)
+            pendingCustomLandscape.getAndSet(bitmap)?.recycle()
+        }
+    }
+
     fun resetFrameTiming() {
         resetTimingPending.set(true)
     }
@@ -440,6 +454,35 @@ class HimalayanGlRenderer(private val context: Context) {
         snowDt: Float
     ) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+        if (clearCustomLandscapePending.getAndSet(false)) {
+            if (customLandscapeTexId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(customLandscapeTexId), 0)
+                customLandscapeTexId = 0
+            }
+        }
+        val pendingBmp = pendingCustomLandscape.getAndSet(null)
+        if (pendingBmp != null) {
+            if (customLandscapeTexId != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(customLandscapeTexId), 0)
+                customLandscapeTexId = 0
+            }
+            customLandscapeAspect = pendingBmp.width.toFloat() / pendingBmp.height.coerceAtLeast(1).toFloat()
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, pendingBmp, 0)
+            pendingBmp.recycle()
+            customLandscapeTexId = tex[0]
+        }
+
+        if (customLandscapeTexId != 0 && weather.effectType != WeatherEffectType.SNOW) {
+            drawSnowBackground(customLandscapeTexId, customLandscapeAspect, state.phase == DayPhase.NIGHT, 1f)
+        }
 
         if (weather.effectType == WeatherEffectType.SNOW && snowBgTexIds[0] != 0) {
             val nowMs = android.os.SystemClock.elapsedRealtime()

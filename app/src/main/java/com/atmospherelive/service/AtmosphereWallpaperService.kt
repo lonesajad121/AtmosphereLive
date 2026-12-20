@@ -61,6 +61,12 @@ class AtmosphereWallpaperService : WallpaperService() {
             super.onVisibilityChanged(visible)
             if (visible) {
                 refreshWeatherSnapshotAsync()
+                renderThread?.let { thread ->
+                    engineScope.launch(Dispatchers.IO) {
+                        com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
+                            .loadActiveLandscapeBitmap(thread.renderer)
+                    }
+                }
             }
             renderThread?.setVisible(visible)
         }
