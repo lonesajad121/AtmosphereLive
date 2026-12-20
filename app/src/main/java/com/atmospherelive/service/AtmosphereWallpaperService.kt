@@ -62,16 +62,24 @@ class AtmosphereWallpaperService : WallpaperService() {
             if (visible) {
                 refreshWeatherSnapshotAsync()
                 renderThread?.let { thread ->
-                    engineScope.launch(Dispatchers.IO) {
-                        com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
-                            .loadActiveLandscapeBitmap(thread.renderer)
+                    landscapeJob?.cancel()
+                    landscapeJob = landscapeScope.launch {
+                        val bmp = com.atmospherelive.landscape.LandscapeLibraryManager(this@AtmosphereWallpaperService)
+                            .decodeActiveLandscapeBitmap()
+                        thread.setCustomLandscapeBitmap(bmp)
                     }
                 }
             }
             renderThread?.setVisible(visible)
         }
 
+        private val landscapeScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        )
+        private var landscapeJob: kotlinx.coroutines.Job? = null
+
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            landscapeJob?.cancel()
             super.onSurfaceDestroyed(holder)
             stopRenderThread()
         }
@@ -135,6 +143,10 @@ class AtmosphereWallpaperService : WallpaperService() {
         private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
 
         private val renderer = HimalayanGlRenderer(context)
+
+        fun setCustomLandscapeBitmap(bitmap: android.graphics.Bitmap?) {
+            renderer.setCustomLandscapeBitmap(bitmap)
+        }
         private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         private val startTimeMs = System.currentTimeMillis()
         @Volatile

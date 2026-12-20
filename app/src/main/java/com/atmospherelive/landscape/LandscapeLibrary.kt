@@ -69,6 +69,13 @@ class LandscapeLibraryManager(private val context: Context) {
         prefs.edit().putString(KEY_ACTIVE_ID, id).apply()
     }
 
+    suspend fun decodeActiveLandscapeBitmap(maxDim: Int = 1440): Bitmap? {
+        val activeId = getActiveLandscapeId() ?: return null
+        val state = refreshLibrary()
+        val item = state.itemsByCategory.values.flatten().firstOrNull { it.id == activeId } ?: return null
+        return withContext(Dispatchers.IO) { loadBitmap(item, maxDim = maxDim) }
+    }
+
     suspend fun loadActiveLandscapeBitmap(
         renderer: com.atmospherelive.render.HimalayanGlRenderer,
         maxDim: Int = 1440
