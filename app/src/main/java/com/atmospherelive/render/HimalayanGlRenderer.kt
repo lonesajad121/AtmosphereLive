@@ -568,8 +568,9 @@ class HimalayanGlRenderer(private val context: Context) {
                         RgbColor(1.0f * sunAlpha, 0.76f * sunAlpha, 0.35f * sunAlpha)
                     )
                 }
-                drawCelestialDisc(state.sunX, state.sunY, 0.26f, haloCol as RgbColor, rayStrength as Float, sharpness as Float)
-                drawCelestialDisc(state.sunX, state.sunY, 0.11f, coreCol as RgbColor, 0f, sharpness)
+                val renderSunY = (state.sunY + 0.18f).coerceIn(0.32f, 0.78f)
+                drawCelestialDisc(state.sunX, renderSunY, 0.30f, haloCol as RgbColor, (rayStrength as Float) * 0.25f, sharpness as Float)
+                drawCelestialDisc(state.sunX, renderSunY, 0.085f, coreCol as RgbColor, 0f, sharpness)
             }
         }
 
