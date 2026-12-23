@@ -540,8 +540,36 @@ class HimalayanGlRenderer(private val context: Context) {
         if (shouldShowSun(state, weather)) {
             val sunAlpha = (1f - weather.sunDimFactor).coerceIn(0f, 1f)
             if (sunAlpha > 0.02f) {
-                drawCelestialDisc(state.sunX, state.sunY, 0.24f, RgbColor(1.0f * sunAlpha, 0.86f * sunAlpha, 0.58f * sunAlpha))
-                drawCelestialDisc(state.sunX, state.sunY, 0.12f, RgbColor(1.0f * sunAlpha, 0.95f * sunAlpha, 0.78f * sunAlpha))
+                val clarity = (1f - weather.fogDensity * 0.85f) * (1f - weather.cloudCoverage * 0.65f)
+                val (rayStrength, sharpness, haloCol, coreCol) = when {
+                    weather.fogDensity > 0.35f -> listOf(
+                        0.0f, 0.2f,
+                        RgbColor(0.95f * sunAlpha, 0.96f * sunAlpha, 0.98f * sunAlpha),
+                        RgbColor(1.0f * sunAlpha, 1.0f * sunAlpha, 1.0f * sunAlpha)
+                    )
+                    state.phase == DayPhase.AFTERNOON -> listOf(
+                        0.75f * clarity, 0.90f,
+                        RgbColor(0.85f * sunAlpha, 0.93f * sunAlpha, 1.0f * sunAlpha),
+                        RgbColor(1.0f * sunAlpha, 0.99f * sunAlpha, 0.95f * sunAlpha)
+                    )
+                    state.phase == DayPhase.MORNING -> listOf(
+                        0.50f * clarity, 0.78f,
+                        RgbColor(1.0f * sunAlpha, 0.92f * sunAlpha, 0.75f * sunAlpha),
+                        RgbColor(1.0f * sunAlpha, 0.98f * sunAlpha, 0.90f * sunAlpha)
+                    )
+                    state.phase == DayPhase.SUNRISE || state.phase == DayPhase.GOLDEN_HOUR -> listOf(
+                        0.65f * clarity, 0.72f,
+                        RgbColor(1.0f * sunAlpha, 0.68f * sunAlpha, 0.30f * sunAlpha),
+                        RgbColor(1.0f * sunAlpha, 0.92f * sunAlpha, 0.68f * sunAlpha)
+                    )
+                    else -> listOf( // SUNSET, DAWN, TWILIGHT
+                        0.25f * clarity, 0.82f,
+                        RgbColor(1.0f * sunAlpha, 0.42f * sunAlpha, 0.16f * sunAlpha),
+                        RgbColor(1.0f * sunAlpha, 0.76f * sunAlpha, 0.35f * sunAlpha)
+                    )
+                }
+                drawCelestialDisc(state.sunX, state.sunY, 0.26f, haloCol as RgbColor, rayStrength as Float, sharpness as Float)
+                drawCelestialDisc(state.sunX, state.sunY, 0.11f, coreCol as RgbColor, 0f, sharpness)
             }
         }
 
@@ -946,9 +974,9 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(scaleHandle, 2.1f)
         GLES20.glUniform1f(stretchXHandle, 1.0f)
         GLES20.glUniform1f(densityHandle, 0.58f)
-        GLES20.glUniform1f(softnessHandle, 0.28f)
+        GLES20.glUniform1f(softnessHandle, 0.34f)
         GLES20.glUniform1f(opacityHandle, if (photoBg) 0.48f else 0.85f)
-        GLES20.glUniform1f(warpAmpHandle, 0.06f)
+        GLES20.glUniform1f(warpAmpHandle, 0.035f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.032f * windScale)
         drawCloudBand(posHandle, midMin, midMax, overcast)
 
@@ -960,9 +988,9 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(scaleHandle, 1.65f)
         GLES20.glUniform1f(stretchXHandle, 1.0f)
         GLES20.glUniform1f(densityHandle, 0.68f)
-        GLES20.glUniform1f(softnessHandle, 0.22f)
+        GLES20.glUniform1f(softnessHandle, 0.30f)
         GLES20.glUniform1f(opacityHandle, if (photoBg) 0.55f else 0.82f)
-        GLES20.glUniform1f(warpAmpHandle, 0.08f)
+        GLES20.glUniform1f(warpAmpHandle, 0.045f)
         GLES20.glUniform1f(timeHandle, cloudTimeSec * 0.048f * windScale)
         drawCloudBand(posHandle, frontMin, frontMax, overcast)
 
@@ -971,7 +999,7 @@ class HimalayanGlRenderer(private val context: Context) {
 
     private fun drawCloudBand(posHandle: Int, rawMin: Float, rawMax: Float, overcast: Float) {
         val vMin = (rawMin + (0.20f - rawMin) * overcast).coerceIn(0f, 1f)
-        val vMax = if (overcast > 0.05f) 1.0f else rawMax.coerceIn(0f, 1f)
+        val vMax = 1.0f
         val yMin = vMin * 2f - 1f
         val yMax = vMax * 2f - 1f
         cloudBandVertices[0] = -1f; cloudBandVertices[1] = yMax
@@ -1313,13 +1341,22 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glDisableVertexAttribArray(posHandle)
     }
 
-    private fun drawCelestialDisc(cx: Float, cy: Float, radius: Float, color: RgbColor) {
+    private fun drawCelestialDisc(
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        color: RgbColor,
+        rayStrength: Float = 0f,
+        sharpness: Float = 0.5f
+    ) {
         GLES20.glUseProgram(discProgram)
         val posHandle = GLES20.glGetAttribLocation(discProgram, "aPosition")
         val centerHandle = GLES20.glGetUniformLocation(discProgram, "uCenter")
         val radiusHandle = GLES20.glGetUniformLocation(discProgram, "uRadius")
         val aspectHandle = GLES20.glGetUniformLocation(discProgram, "uAspect")
         val colorHandle = GLES20.glGetUniformLocation(discProgram, "uColor")
+        val rayHandle = GLES20.glGetUniformLocation(discProgram, "uRayStrength")
+        val sharpHandle = GLES20.glGetUniformLocation(discProgram, "uSharpness")
 
         discBuffer.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
@@ -1329,6 +1366,8 @@ class HimalayanGlRenderer(private val context: Context) {
         GLES20.glUniform1f(radiusHandle, radius)
         GLES20.glUniform1f(aspectHandle, aspectRatio)
         GLES20.glUniform3f(colorHandle, color.r, color.g, color.b)
+        GLES20.glUniform1f(rayHandle, rayStrength)
+        GLES20.glUniform1f(sharpHandle, sharpness)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posHandle)
@@ -1627,7 +1666,7 @@ class HimalayanGlRenderer(private val context: Context) {
         )
 
         internal fun cloudPaletteForPhase(phase: DayPhase): CloudPalette = when (phase) {
-            DayPhase.DAWN -> CloudPalette(1.000f, 0.831f, 0.722f, 0.780f, 0.576f, 0.588f, 0.369f, 0.329f, 0.459f)
+            DayPhase.DAWN -> CloudPalette(0.960f, 0.720f, 0.840f, 0.580f, 0.560f, 0.780f, 0.300f, 0.340f, 0.580f)
             DayPhase.SUNRISE -> CloudPalette(1.000f, 0.886f, 0.722f, 0.902f, 0.702f, 0.604f, 0.478f, 0.416f, 0.525f)
             DayPhase.GOLDEN_HOUR -> CloudPalette(0.950f, 0.540f, 0.400f, 0.560f, 0.470f, 0.590f, 0.230f, 0.280f, 0.420f)
             DayPhase.SUNSET -> CloudPalette(1.000f, 0.788f, 0.600f, 0.859f, 0.549f, 0.478f, 0.412f, 0.325f, 0.451f)
@@ -1803,13 +1842,22 @@ class HimalayanGlRenderer(private val context: Context) {
             uniform float uRadius;
             uniform float uAspect;
             uniform vec3 uColor;
+            uniform float uRayStrength;
+            uniform float uSharpness;
             void main() {
                 vec2 d = vPos - uCenter;
                 d.x *= uAspect;
                 float dist = length(d);
-                float core = smoothstep(uRadius * 0.42, uRadius * 0.18, dist);
-                float halo = exp(-dist / (uRadius * 0.45)) * 0.55;
-                float alpha = clamp(core + halo * smoothstep(uRadius, uRadius * 0.2, dist), 0.0, 1.0);
+                float coreEdge = mix(0.30, 0.44, uSharpness);
+                float coreInner = mix(0.10, 0.34, uSharpness);
+                float core = smoothstep(uRadius * coreEdge, uRadius * coreInner, dist);
+                float halo = exp(-dist / (uRadius * 0.42)) * 0.52;
+                float angle = atan(d.y, d.x);
+                float ray1 = pow(max(0.0, cos(angle * 8.0)), 6.0);
+                float ray2 = pow(max(0.0, cos(angle * 12.0 + 0.65)), 8.0) * 0.7;
+                float rayFalloff = smoothstep(uRadius, uRadius * 0.16, dist) * smoothstep(uRadius * 0.08, uRadius * 0.25, dist);
+                float rays = (ray1 + ray2) * rayFalloff * uRayStrength;
+                float alpha = clamp(core + halo * smoothstep(uRadius, uRadius * 0.18, dist) + rays, 0.0, 1.0);
                 gl_FragColor = vec4(uColor, alpha);
             }
         """
@@ -1881,9 +1929,9 @@ class HimalayanGlRenderer(private val context: Context) {
 
             void main() {
                 float vMin = mix(uVertRange.x, 0.20, uOvercast);
-                float vMax = (uOvercast > 0.05) ? 1.15 : uVertRange.y;
-                float bandIn = smoothstep(vMin, vMin + 0.14, vUv.y);
-                float bandOut = 1.0 - smoothstep(vMax - 0.14, vMax, vUv.y);
+                float vMax = (uOvercast > 0.05) ? 1.15 : max(uVertRange.y, 0.98);
+                float bandIn = smoothstep(vMin, vMin + 0.16, vUv.y);
+                float bandOut = 1.0 - smoothstep(vMax - 0.24, vMax, vUv.y);
                 float bandMask = bandIn * bandOut;
                 if (bandMask <= 0.001) discard;
 
@@ -2109,7 +2157,10 @@ class HimalayanGlRenderer(private val context: Context) {
                 float lit = smoothstep(-0.08, 0.14, sunDot);
 
                 vec2 texUv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-                vec3 texCol = texture2D(uMoonTex, texUv).rgb;
+                vec3 rawTex = texture2D(uMoonTex, texUv).rgb;
+                float luma = dot(rawTex, vec3(0.299, 0.587, 0.114));
+                float contrastLuma = clamp((luma - 0.5) * 1.15 + 0.54, 0.0, 1.0);
+                vec3 texCol = vec3(contrastLuma) * vec3(0.96, 0.98, 1.04);
                 vec3 darkCol = texCol * 0.12 + vec3(0.04, 0.05, 0.08);
                 vec3 moonCol = mix(darkCol, texCol, lit);
                 float alpha = edge * mix(0.45, 1.0, lit);
